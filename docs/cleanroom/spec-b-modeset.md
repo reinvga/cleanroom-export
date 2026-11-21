@@ -1,0 +1,250 @@
+# Part B, item 2: the S3 mode set (VBE 1.2 packed modes) and the return to VGA
+
+Behavior specification for the milestone 1-4 clean-room Trio64 BIOS on the ExpertColor DSP-3364P: setting banked VBE 101h and returning to standard VGA modes 00h-13h. The ROM is written from scratch. Register definitions and requirements come from the named public standards and data books; project choices are labeled.
+
+The rows for the other packed modes, kept for later milestones, are in "Later milestones" at the end;
+they are not reviewed for milestones 1-4 and do not cross.
+
+## Conventions
+
+- **Format** as [`docs/bios-rules.md`](../bios-rules.md): | ID | Rule | Source | Strength | Checked by |.
+- **IDs.** `MODE-` followed by a number from 101 on. [`docs/bios-rules.md`](../bios-rules.md) already uses MODE-1 to
+  MODE-13 for the standard mode definitions, and an ID is never reused, so this part starts at
+  MODE-101. `MQ-n` are the open questions of this part.
+- **Strength.** *must*: the data book says must, never or gives a hard limit, or a standard (DMT, IBM)
+  fixes the value; a violation is a FAIL. *should*: the data book recommends it, or it is the choice
+  this specification makes among valid ones; a WARN at most. *derived*: a formula of ours resting on
+  the data book's description (the display FIFO M); a card run is the final check. *note*: information.
+- **Sources.** T32/64 = S3 Trio32/Trio64 data book, March 1995 (section, table or register); rule IDs
+  of [`docs/chip-rules.md`](../chip-rules.md) (PLL-1, CLK-1, T64-MEM-1, ...); DMT = VESA Display Monitor Timing standard
+  1.0 rev. 10 (the published timings below are industry figures); IBM = the IBM VGA register values as
+  [`docs/bios-rules.md`](../bios-rules.md) cites them (VGATEST); VGADOC = [`standards/thoegersen/`](../../standards/thoegersen/) (S3.TXT, VGAREGS.TXT);
+  VBE 1.2 = the VESA BIOS Extension 1.2.
+- **Checked by.** VALIDATE lines run in the emulator and on the card: 'VBE VESA nnnn' (one line per
+  mode; fail bits 10 refresh outside 56-90 Hz, 100 CRTC geometry vs 4F01, 200 data book colour mode and
+  clock rules, 400 refresh vs the rate the registers predict, 800 memory mapping rules, 1000 data book
+  register rules; WARN 02 DCLK above the data book maximum, 10 interlace, 40 default rate not DMT) and
+  'Mode nnh' / 'Mode nnh after xxxx' (the VGA modes, from a clean state and after a VESA mode). S3ROM
+  'VBE Mode nnnn' lines (status, measured refresh, line total). Emulator tests of [`src/emu/tests.py`](../../src/emu/tests.py)
+  (t_validate_vbe, t_validate_vga, t_validate_full, t_errors, t_windows, t_t64_patches) with
+  `--chip 764`. "not checked" names the test that would.
+- **ASCII only**, as every document of the project.
+
+## Terms
+
+- **Pixel clock**: the DMT (or IBM) clock of the timing, in MHz.
+- **DCLK**: the output of the DCLK PLL, fREF x (M+2) / ((N+2) x 2^R), fREF = 14.31818 MHz, programmed
+  in SR12 (N bits 4-0, R bits 6-5) and SR13 (M bits 6-0) (PLL-1, PLL-2). In every mode of this part
+  DCLK is programmed to the pixel clock.
+- **VCLK**: the signal that clocks pixel data into the internal RAMDAC (T32/64 9.3). For most modes VCLK
+  is generated directly from DCLK, same frequency and phase. SR15 bit 4 (DCLK/2, register description
+  "Divide DCLK by 2", T32/64 14-15) divides DCLK itself by 2, so VCLK and the CRTC's character clock
+  (which is DCLK unless SR01 bit 3 is set) both follow; T32/64 9.3 names the VCLK-side uses:
+  clock-doubled RAMDAC operation in colour mode 0001 (SR15 bit 4 or bit 6) and the DCLK halving of the
+  modes with AR10 bit 6 (256 CLR) = 1 / CR3A bit 4 = 0, enabled with CR33 bit 3 = 0 (T32/64 CR33 bit 3:
+  0 = VCLK is the external pass-through clock, or DCLK/2 in those modes; 1 = VCLK is the internal
+  DCLK). SR01 bit 3 (DCK 1/2, T32/64 SR1 bit 3: "internal character clock = 1/2 DCLK") is a different
+  bit: it halves the CRTC's character clock only, not VCLK - a mode whose pixels must run at DCLK / 2
+  needs SR15 bit 4 (CLK-7 in [`docs/chip-rules.md`](../chip-rules.md); SR15 is an extended sequencer
+  register, so the write takes effect only while SR8 = 06h, REG-4). On a V+ card the character clock
+  followed SR15 bit 4 as well (black-box: with the bit set the line rate halved with valid sync, #247/#238).
+- **Colour mode**: CR67 bits 7-4 (T32/64 table 8-1): mode 0 (0000b, 8 bpp, one pixel per VCLK),
+  mode 8 (0001b, 8 bpp clock-doubled, two pixels per VCLK), mode 9 (0011b, 15 bpp), mode 10 (0101b,
+  16 bpp), mode 13 (1101b, 24-bit colour in 4 bytes, the upper byte unused; CR50 bits 5-4 = 11b).
+- **B**: bytes per pixel in memory: 1 (modes 0 and 8), 2 (modes 9 and 10), 4 (mode 13).
+- **Character clock (CC)**: the unit of every horizontal CRTC register (T32/64 table 11-2). **PPC**:
+  pixels per character clock; **DPC**: DCLK periods per character clock (MODE-109).
+- **Timing** of a mode: pixel clock; horizontal active, front porch, sync width, back porch (pixels)
+  and sync polarity; vertical active, front porch, sync width, back porch (lines) and polarity. Totals:
+  Htotal = sum of the four horizontal values, Vtotal likewise.
+
+## Mode table
+
+Mode 101h, the packed VBE 1.2 mode of milestones 1-4; its memory need is pitch x YRes with pitch =
+XRes x B (MODE-125). Fits: the mode needs at most that much video memory (1 MB = 1048576 bytes).
+
+| Mode | Resolution | Colours | B | Colour mode (CR67 7-4) | Pitch (bytes) | Memory (bytes) | 1 MB | 2 MB | 4 MB | Timing (MODE-104) | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 101h | 640x480 | 256 | 1 | 0 | 640 | 307200 | yes | yes | yes | DMT 640x480 60 Hz | offered |
+
+The timing (DMT figures):
+
+| Timing | Pixel clock | H active, front porch, sync, back porch (total) | H sync | V active, front porch, sync, back porch (total) | V sync | Line rate | Frame rate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 640x480 60 Hz (DMT) | 25.175 MHz | 640, 16, 96, 48 (800) | negative | 480, 10, 2, 33 (525) | negative | 31.47 kHz | 59.94 Hz |
+
+Derived per mode (MODE-109 to MODE-116, MODE-119): the horizontal values in character
+clocks (counter positions from 0 = first active pixel), the vertical values in lines, the PLL setting
+by the data book procedure and the rates it gives.
+
+| Mode | PPC | HT (CC) | Active (CC) | Sync start-end (CC) | Blank width (CC, MODE-112, MODE-113) | V total | V sync start-end | PLL M, N, R | DCLK (MHz) | Frame rate (Hz) | CR5D bits 3/5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 101h | 8 | 100 | 80 | 82-94 | 19 | 525 | 490-492 | 40, 1, 3 | 25.057 | 59.66 | no |
+
+## Mode list and memory
+
+| ID | Rule | Source | Strength | Checked by |
+| --- | --- | --- | --- | --- |
+| MODE-101 | The sole settable packed VBE mode in milestones 1-4 is 101h: 640x480x8, pitch 640, 307200 bytes. Mode 100h is queryable but not settable under part C Q100. | VBE 1.2; decisions Q100 | must | emu t_errors; VALIDATE 'VBE VESA 0101' |
+| MODE-103 | The installed memory decides; the board's memory type (fast page or EDO, CR36 bits 3-2) changes no value of this part except through the MCLK, which lowers M in MODE-136 when the FIFO wait no longer fits | T64-MEM-3, T64-MEM-5 | note | not checked |
+
+## Timing
+
+| ID | Rule | Source | Strength | Checked by |
+| --- | --- | --- | --- | --- |
+| MODE-104 | Mode 101h has one timing: DMT 640x480 at 60 Hz, total 800x525 (table above). No other refresh rate is selectable | DMT; AGENTS.md hard rules (VESA timings) | must | VALIDATE 'VBE VESA nnnn' WARN 40 (default rate not DMT) and fail 10; S3ROM 'VBE Mode nnnn' (measured refresh within 1.5 Hz, line total 800/1056/1344/1688) |
+| MODE-105 | Never interlaced: CR42 bit 5 = 0 (CR42 = 00h; bits 4-0 and 7-6 are reserved in the Trio64 book). CR3C (interlace retrace start) is used only with CR42 bit 5 = 1; it is written 00h, as the data book's non-interlaced example does | T32/64 CR42, CR3C, table 11-4 ("CR3C 00: not used for this non-interlaced mode") | must (CR42), should (CR3C) | VALIDATE 'VBE VESA nnnn' WARN 10 (interlace) |
+| MODE-106 | Sync polarity in MISC (3C2h) bit 6 (1 = negative HSYNC) and bit 7 (1 = negative VSYNC): 640x480 negative/negative. The other MISC bits in 101h: bit 0 = 1 (colour I/O at 3Dxh), bit 1 = 1 (RAM enabled), bits 3-2 = 11b (DCLK from SR12/SR13), bit 5 = 1 (odd/even page bit, as in IBM's graphics modes): MISC = 2Fh plus the polarity bits | DMT (polarities); IBM (400-line polarity, bits 0, 1, 5); T64-PLL-1 (bits 3-2 = 11b) | must (polarity, bits 3-2), should (bit 5) | not checked (a test reading MISC bits 7-6 against the timing in VALIDATE 'VBE VESA nnnn') |
+| MODE-107 | The pixel clock is met within 0.5 %, the tolerance of the data book's PLL procedure (MODE-119); the frame and line rates follow from the DCLK actually produced (table above: 59.66 Hz for 640x480) | T32/64 9.1 step 3 | must | VALIDATE 'VBE VESA nnnn' fail 400 and WARN 40 (1.5 Hz) |
+
+## Character clocks and the CRTC registers
+
+| ID | Rule | Source | Strength | Checked by |
+| --- | --- | --- | --- | --- |
+| MODE-108 | Every horizontal CRTC value is a count of character clocks; a character clock is 8 dots (SR01 bit 0 = 1, the 8-dot clock, in every packed mode; SR01 bit 3 = 0, no dot clock halving) | T32/64 table 11-2, SR1 bits 0 and 3 | must | VALIDATE 'VBE VESA nnnn' fail 400 |
+| MODE-109 | Pixels per character clock (PPC) and DCLKs per character clock (DPC) in 101h (colour mode 0, 8 bpp): PPC = DPC = 8; 640x480 has HT = 100 CC | T32/64 table 8-1 (pixels per VCLK), 8.1.2, 9.3 | must | VALIDATE 'VBE VESA nnnn' fail 400 (measured refresh against the rate the registers give with this rule; the factor 2 is WARN 01): passed on the DSP-3364P for 110h-117h on 31 October 2026 (card run of the VALIDATE 'VBE VESA nnnn' lines) |
+| MODE-110 | CR43 bit 7 (horizontal counter double mode) = 0 and CR43 bit 2 (old offset bit 8) = 0: CR43 = 00h. The horizontal values are programmed as counted by MODE-109, not halved for the double mode | T32/64 CR43, table 12-1 ("Bit 7 of CR43 doubles the parameter size") | should | not checked (MQ-1) |
+| MODE-111 | With HT = Htotal / PPC, HA = Hactive / PPC, HSS = (Hactive + front porch) / PPC and HSE = (Hactive + front porch + sync width) / PPC (all integers for the timings of this part): Horizontal Total CR00 (bit 8 in CR5D bit 0) = HT - 5; Horizontal Display End CR01 (bit 8 in CR5D bit 1) = HA - 1; Start Horizontal Blank CR02 (bit 8 in CR5D bit 2) = HA; Start Horizontal Sync CR04 (bit 8 in CR5D bit 4) = HSS; End Horizontal Sync CR05 bits 4-0 = the low 5 bits of HSE; End Horizontal Blank (MODE-112) in CR03 bits 4-0 and CR05 bit 7. CR03 bit 7 = 1 and bits 6-5 = 0 (no display enable skew); CR05 bits 6-5 = 0 (no sync skew) | T32/64 table 11-2, CR0-CR5, CR5D; VGADOC VGAREGS.TXT (CR03 bit 7, skew bits) | must | VALIDATE 'VBE VESA nnnn' fail 100 (geometry), fail 400; S3ROM 'VBE Mode nnnn' (line total) |
+| MODE-112 | Horizontal blanking covers everything outside the active display: it starts at HA and ends at HT - 1 (End Horizontal Blank = the low 6 bits of HT - 1). It must never end inside the active display, which a value of HT or above would do (the 6-bit compare then matches in the next line) | T32/64 table 11-2 (End Horizontal Blank: "least significant six bits of the character clock counter value at which horizontal blanking ends"); Project blanking choice using T32/64 table 11-2 register encoding; DMT fixes active area, totals and sync positions but includes an 8 pixel/8 line border. | must (project blanking choice) | not checked (a check of CR02/CR03/CR05 against CR00/CR01 in VALIDATE 'VBE VESA nnnn') |
+| MODE-113 | The 6-bit blank end and the 5-bit sync end limit the blank to 64 and the sync pulse to 32 character clocks; 101h needs neither extension: CR5D bits 3 and 5 (extension bits) = 0 | T32/64 CR5D bits 3 and 5, table 11-2 | must | VALIDATE 'VBE VESA 0116', 'VBE VESA 0117' fail 400 (the total only); the pulse widths are not checked |
+| MODE-114 | Sync positions as DMT gives them, measured from the first active pixel; no pipeline offset is added (MQ-3) | DMT; T32/64 table 11-2 | should | not checked (a monitor's position and the sync width readout on a card) |
+| MODE-115 | Vertical registers, with Vtotal, Vactive and the porches in lines: Vertical Total CR06 (bit 8 CR07 bit 0, bit 9 CR07 bit 5, bit 10 CR5E bit 0) = Vtotal - 2; Vertical Display End CR12 (bits 8, 9, 10: CR07 bits 1 and 6, CR5E bit 1) = Vactive - 1; Vertical Retrace Start CR10 (bits 8, 9, 10: CR07 bits 2 and 7, CR5E bit 4) = Vactive + front porch; Vertical Retrace End CR11 bits 3-0 = the low 4 bits of (Vactive + front porch + sync width); Start Vertical Blank CR15 (bits 8, 9, 10: CR07 bit 3, CR09 bit 5, CR5E bit 2) = Vactive - 1 (the data book: "scan lines at which vertical blanking begins - 1"); End Vertical Blank CR16 = the low 8 bits of Vtotal - 1 | T32/64 table 11-2, CR5E; VGADOC VGAREGS.TXT (CR07, CR09); Project blanking choice using T32/64 table 11-2 register encoding; DMT fixes active area, totals and sync positions but includes an 8 pixel/8 line border. | must (project blanking choice) | VALIDATE 'VBE VESA nnnn' fail 100, 400 |
+| MODE-116 | Line compare = 7FFh, above every scan line, so the screen is not split: CR18 = FFh, CR07 bit 4 = 1, CR09 bit 6 = 1, CR5E bit 6 = 1 | T32/64 CR5E bit 6, table 12-1; VGADOC VGAREGS.TXT (CR18) | must | not checked (VALIDATE could check CR18/CR07/CR09/CR5E against YRes) |
+| MODE-117 | The other CRTC registers of a packed mode: CR08 = 00h (no preset row scan); CR09 bits 4-0 = 0 (one scan line per row) and bit 7 = 0 (no double scan); CR0A = CR0B = 00h (no cursor in a graphics mode, as IBM's graphics modes); CR0C = CR0D = 00h (display start 0, MODE-128); CR11 bit 7 = 1 (CR00-CR07 write protected afterwards, as IBM leaves it), bits 6-4 = 0; CR14 = 00h and CR17 = E3h (CR31 bit 3 = 1 forces doubleword addressing and overrides CR14 bit 6 and CR17 bit 3; CR17 bit 7 = 1 enables the syncs, bits 1-0 = 11b no CGA/Hercules address substitution, bit 2 = 0 no line count doubling) | T32/64 CR31 bit 3, table 11-3; IBM (CR0A/CR0B 00h, CR11 bit 7, CR17 bits 7, 1-0 in the graphics modes; [`docs/bios-rules.md`](../bios-rules.md) B00-18); VGADOC VGAREGS.TXT | should | VALIDATE 'VBE VESA nnnn' fail 100 (CR09, CR17 enter the geometry) |
+| MODE-118 | CR5D and CR5E hold only the overflow and extension bits named above (CR5D bit 6 is bit 8 of CR3B, MODE-134); every other bit is 0: CR5D bit 7 (bus grant terminate bit 8; BREQ is off, CR50 bit 2 = 0), CR5E bits 7, 5 and 3 (reserved) | T32/64 CR5D, CR5E | must | not checked |
+
+## Pixel clock
+
+| ID | Rule | Source | Strength | Checked by |
+| --- | --- | --- | --- | --- |
+| MODE-119 | DCLK = the pixel clock. M, N and R come from the data book procedure: R is the code with 135 MHz <= 2^R x f <= 270 MHz; then for N = 1, 2, 3, ...: M = round(f x (N+2) x 2^R / 14.31818) - 2, and the first N whose M lies in 1-127, whose VCO 14.31818 x (M+2) / (N+2) lies in 135-270 MHz and whose output is within 0.5 % of f is taken. SR12 = R x 20h + N (bit 7 = 0, reserved on the Trio64), SR13 = M (bit 7 = 0). Result for 25.175 MHz (101h and the VGA 25.175 MHz clock): M 40, N 1, R 3 = 25.057 MHz (-0.47 %): SR12 = 61h, SR13 = 28h | T32/64 9.1 (the procedure and the constraints), SR12, SR13; PLL-1, PLL-2; "round" is MQ-4 | must (constraints, 0.5 %), should (the first N) | VALIDATE 'VBE VESA nnnn' fail 200 (PLL N, R code, VCO), fail 400; VALIDATE 'DCLK VCO at every refresh rate' (`tvco`) |
+| MODE-120 | Clock limits (CLK-1): colour mode 0 at most 80 MHz DCLK; 101h runs 25.057 MHz. Also DCLK >= half the PCI clock (16.7 MHz at 33 MHz), "to ensure valid writes to the PLLs" | T32/64 table 8-1, table 4-6 note 1 and 2 (CLK-1, CLK-6) | limit | VALIDATE 'VBE VESA nnnn' WARN 02 |
+| MODE-121 | Loading the DCLK: SR12 and SR13 are written, MISC bits 3-2 = 11b, then the value is loaded either immediately (SR15 bit 5 written 1 and then 0, read-modify-write, never left 1) or by the delayed path (SR15 bit 1 = 1, left 1; the load follows after a short, variable time). This part takes the immediate load, which the data book recommends for predictable timing. The immediate load also loads the MCLK from SR10/SR11, which must still hold the value POST loaded. SR15 bit 1 stays 1 in every mode; SR15 bit 0 (MCLK load) is 0 after the call | T32/64 9.2, SR15 (REG-1, REG-3, T64-PLL-1) | must (bit 5 never left 1, MCLK registers unchanged), should (immediate path) | VALIDATE 'VBE VESA nnnn' fail 1000 (SR15 bit 5 left set) |
+| MODE-122 | Clock doubling disabled in 101h and in every VGA mode: CR67 bits 7-4 are not 0001b, SR15 bit 4 = 0 and SR18 bit 7 = 0. The other bits of SR15 and SR18 are kept as POST set them | T32/64 8.1.2, 9.3, SR15 bits 4 and 6 (14-15), SR18 bit 7, SRB (CLK-3) | must | VALIDATE 'VBE VESA 0107' fail 200 (CLK-3); emu t_validate_vbe |
+| MODE-123 | CR67 bit 0 (VCLK phase) = 0 and bits 3-1 (reserved) = 0 in every mode. SRB = 00h in the packed modes of the Trio64 (bit 3, packed 24 bpp mode 12, exists on the Trio32 only, CLK-2) | T32/64 CR67, table 11-4 (CR67 = 00 for 8 bpp), SRB | should (bit 0), must (SRB bit 3) | VALIDATE 'VBE VESA nnnn' fail 200 ('packed 24 on a Trio64') |
+
+## Colour mode and memory layout
+
+| ID | Rule | Source | Strength | Checked by |
+| --- | --- | --- | --- | --- |
+| MODE-124 | CR67 bits 7-4 = 0000b (colour mode 0) for 101h | T32/64 table 8-1, CR67 | must | VALIDATE 'VBE VESA nnnn' fail 4 (colour masks), fail 200 |
+| MODE-125 | Pitch of 101h: 640 bytes per line. The offset register in doubleword units: CR13 = 50h (80) and CR51 bits 5-4 = 0, with CR43 bit 2 = 0. The 4F01 BytesPerScanLine reports this pitch | T32/64 table 11-2 (Offset "multiplied by ... 8 (doubleword mode)"), CR13, CR51 bits 5-4, CR43 bit 2; table 11-3 | must | VALIDATE 'VBE VESA nnnn' fail 100 (pitch vs 4F01), fail 40 (4F06) |
+| MODE-126 | CR50 for 101h = 40h: bits 7-6 with bit 0 as the high bit = 001b (screen width 640 for the graphics engine); bits 5-4 = 00b (one-byte pixel length); bits 3-1 = 0 | T32/64 CR50, table 11-3 | must | VALIDATE 'VBE VESA nnnn' WARN 04 (pixel length) |
+| MODE-127 | CR31 = 09h: bit 3 = 1 (enhanced memory mapping, doubleword addressing, fixed 64 KB map at A0000h), bit 0 = 1 (the 64 KB bank comes from CR6A, which 4F05 sets), bit 1 = 0 (no 2Kx1K map), bit 2 = 0, bits 5-4 = 0 (the display start bits 17-16 are in CR69), bit 6 = 0 (high speed text font fetch: text modes above 40 MHz only) | T32/64 CR31, table 11-3, table 11-4 (CR31 = 09); T64-CLK-2 | must (bit 3, bit 0), should (the rest) | VALIDATE 'VBE VESA nnnn' fail 800 (mapping), fail 20 (first and last byte through the window); S3ROM 'VBE 4F05 set bank 3 / get' |
+| MODE-128 | After the mode set the display starts at byte 0 and the window shows bank 0: CR0C = CR0D = 00h, CR69 = 00h, CR31 bits 5-4 = 0, CR51 bits 1-0 = 0 (display start); CR6A = 00h, CR35 bits 3-0 = 0, CR51 bits 3-2 = 0 (CPU base). A bank (4F05) goes to CR6A; this does not forbid a client's own CR35 banking (part C VBE-53) | T32/64 CR31, CR35, CR51, CR69, CR6A | must | S3ROM 'VBE 4F05 set bank 3 / get' |
+| MODE-129 | CR32 = 00h in the packed modes: bit 6 = 0 (no wrap at 256 KB, so banks above 256 KB reach their memory), bit 4 = 0 (no interrupt generation); the other bits are reserved | T32/64 CR32 | must (bit 6) | VALIDATE 'VBE VESA nnnn' fail 20 (last byte through the window) |
+| MODE-130 | For mode 101h, CR3A = 14h + n: bit 4 = 1 (attribute controller shift registers for 8/16/32-bit modes), bit 2 = 1 with bits 1-0 = n, the memory refresh cycles per scan line, the smallest n in 1..3 such that n x (horizontal frequency) x 0.008 >= 512 (the documented 512-refresh-cycles-in-8-ms DRAM requirement). Use the horizontal rate produced by the programmed PLL. For MODE-119, 25.056815 MHz/800 = 31.32101875 kHz; n = 2 gives 501.1363 cycles in 8 ms and n = 3 gives 751.70445, so n = 3 and CR3A = 17h. Bit 3 = 0, bit 5 = 0, bit 7 = 0 as elsewhere in this part. This derivation uses T32/64 section 7.2 and CR3A: refresh is performed per horizontal line during horizontal blanking. Retention and the fitted part revision remain hardware acceptance questions. | T32/64 section 7.2/CR3A and V53C16256H Rev 2.3 June 1998 pages 1, 7 ([`primary-extracts/v53c16256h-power-up-and-refresh.md`](primary-extracts/v53c16256h-power-up-and-refresh.md)) | must (101h) | not checked: CR3A after 4F02h 101h |
+| MODE-131 | Banked access (VBE 1.2): linear addressing off, CR58 bit 4 = 0 (and 4AE8h bit 4 = 0, which is ORed with it); the CPU reaches the frame buffer through the 64 KB window at A0000h with CR31 bit 0 and CR6A. CR58 bits 1-0 (window size) do not act while bit 4 = 0; they are left as POST set them and must never name more than the installed memory. CR58 bits 7 (RAS precharge adjust) and 3 (VL-Bus latch delay) are board settings, kept as found | T32/64 CR58, 13.1, 4AE8h bit 4; VGADOC S3.TXT CR58 ("Must be less than or equal to video memory size"); VBE 1.2 banked-window scope; milestone 1-4 owner decision | must (bit 4), should (bits 1-0) | S3ROM 'VBE Mode nnnn' (CR58 column); VALIDATE 'VBE VESA nnnn' fail 800 |
+| MODE-132 | Enhanced functions for the packed modes: CR40 bit 0 = 1 (enhanced register access, read-modify-write), then 4AE8h bit 0 = 1 (enhanced, non-planar modes) and bit 2 = 0 (8 or more bits per pixel; CR50 bits 5-4 tell 8, 16 and 32 apart), bits 4 and 5 = 0 (no linear addressing, no MMIO), reserved bits 0. In a VGA mode 4AE8h bits 0 and 2 = 0. Whether CR40 bit 0 stays 1 after the call is MQ-7 | T32/64 11.4.2, 4AE8h register description (bit 2: 0 = 8 or more bits/pixel), CR40 | must | not checked (the emulator does not model 4AE8h; a write log of port 4AE8h in src/emu/tests.py) |
+| MODE-133 | Sequencer, graphics controller and attribute controller in the packed modes, the 256-colour VGA mode (derived functionally from the allowlisted public sources — the IBM PS/2 and PC BIOS Interface Technical Reference of April 1987, DMT, Ferraro and the T32/64 register descriptions, decision B-4; any equality with IBM's mode 13h is a derived result, not a source; the identity palette AR00-AR0F = 00h-0Fh and the black overscan AR11 = 00h are explicitly attributed project defaults): SR01 = 01h (8-dot clock, screen on at the end), SR02 = 0Fh, SR03 = 00h, SR04 = 0Eh (chain 4, extended memory, no odd/even); GR00-GR04 = 00h, GR05 = 40h (256-colour shift), GR06 = 05h (graphics; the map is fixed by CR31 bit 3), GR07 = 0Fh, GR08 = FFh; AR00-AR0F = 00h-0Fh, AR10 = 41h, AR11 = 00h, AR12 = 0Fh, AR13 = 00h, AR14 = 00h. With CR3A bit 4 = 1 AR10 bit 6 does not halve VCLK | Functional derivation from allowlisted public sources (IBM PS/2 and PC BIOS Interface Technical Reference, April 1987; DMT; Ferraro); T32/64 9.3 (the halving needs CR3A bit 4 = 0), CR31 bit 3; project defaults as attributed in the rule | should | VALIDATE 'VBE VESA nnnn' fail 20; not checked register by register |
+
+## Display FIFO
+
+| ID | Rule | Source | Strength | Checked by |
+| --- | --- | --- | --- | --- |
+| MODE-134 | Start of the display FIFO fetch: CR3B (bit 8 in CR5D bit 6) = CR00 - 5, in the character clocks of the mode, and CR34 bit 4 = 1 to enable it. The value lies in the horizontal blanking of 101h (HT - 10 >= HA) | T32/64 7.4, CR3B, CR34 bit 4, table 11-4 (T64-MEM-2) | must | not checked (a check CR3B = CR00 - 5 with CR34 bit 4 in VALIDATE 'VBE VESA nnnn' regchk) |
+| MODE-135 | N parameter: CR60 = FFh in every packed mode, so the FIFO is always filled to full before memory is released | T32/64 7.4, CR60, table 11-4 (CR60 = FF: "ensures that the FIFO will always be filled before the memory is released") | should | not checked |
+| MODE-136 | Display FIFO for mode 101h: CR60 = FFh (MODE-135) and M = 31 (CR54 = F8h, bits 2-0 = 0). The FIFO is 16 positions (T64-MEM-1): 128 bytes on a 64-bit bus (2 MB or 4 MB) and 64 bytes on a 32-bit bus (1 MB). The data book's 9 + 2*M MCLK expression (one slow entry cycle plus M page-mode cycles; its example: M = 10 waits 29 MCLKs) ends when memory access returns for FIFO filling; it does not bound arbitrary CPU/graphics traffic, page changes or refill latency, and no such bound is claimed here. Mode 101h drains one byte per 25.175 MHz pixel. At the default MCLK 50.11 MHz (POST-23) and M = 31 that wait is 71 MCLKs and the drain is 36 bytes (30 bytes at 59.96 MHz), which fits both FIFO sizes. M = 31 is an owner-selected **provisional** value (decision B-1), the largest the 5-bit field can hold; the fit arithmetic is the motivation, not a proof. The card acceptance check (no underrun in 101h on the DSP-3364P) has not been run and is not represented as passed. A build whose MCLK makes 71 MCLKs drain more than the FIFO lowers M until 9 + 2*M MCLKs of drain fit. The (t - 23) / 6 formula, and the constants 112, 56 and 23, are not used | T32/64 7.4 (T64-MEM-1); `decisions-milestones-1-4.md` | must (101h) | not checked: CR54 = F8h and CR60 = FFh after 4F02h 101h, and no underrun on the DSP-3364P |
+| MODE-138 | CR54 and CR60 are written with the screen off (SR01 bit 5 = 1) | T32/64 7.4 ("The M and N parameters should only be changed with the screen turned off"), T64-MEM-1 | should | not checked (the emulator write log records SR01 at each write: emu t_v2_writes style test for CR54/CR60) |
+
+## Order of the programming
+
+| ID | Rule | Source | Strength | Checked by |
+| --- | --- | --- | --- | --- |
+| MODE-139 | Before the first S3 register: SR08 = 06h (extended sequencer registers), CR38 = 48h (CR30-CR3F), CR39 = A5h (CR40-CRFF). Project contract: at the end the three lock registers hold what they held before the call. CR35 bits 5-4 (horizontal and vertical timing locks) = 0 while the timing registers are written; CR11 bit 7 = 0 while CR00-CR07 are written and 1 at the end. A write to an extended sequencer register (SR09+) made outside the unlocked window - after the relock at the end, still inside the call - is silently dropped (REG-4): re-unlock SR8 = 06h around such a late write and restore the lock value after it | T32/64 section 11.2, CR35 and CR11; CONV-8 (project lock-preservation contract), decisions-milestones-1-4 Index/lock; REG-4 | must | emu t_t64_patches (lock state after the calls); VALIDATE 'VBE VESA nnnn' |
+| MODE-140 | The screen is off (SR01 bit 5 = 1) from before the first timing, clock or FIFO register write until the last one; it is turned on (bit 5 = 0) at the end, after the clock is loaded | T32/64 7.4 (M and N with the screen off), SR1 bit 5 | should (as MODE-138 and the data book for CR54/CR60) | not checked |
+| MODE-141 | A sequencer reset (SR00 = 01h, then 03h) around the MISC and SR01 writes, as VGA programs do, is allowed; on the Trio64 SR00 bits 1-0 have "no function", so the clock change does not depend on it. SR00 = 03h when the call returns | T32/64 SR0; IBM (SR00 = 03h, [`docs/bios-rules.md`](../bios-rules.md) B00-8) | note (reset), must (03h at the end) | VALIDATE 'Mode nnh' fail 1 (SR00) |
+| MODE-142 | Load the selected DCLK using a documented T32/64 9.2 path, with the screen/FIFO conditions required by MODE-138 and MODE-140. Derive CR54 from the DCLK that is finally programmed. No further order among independent mode-state writes is prescribed | T32/64 9.2; MODE-138, MODE-140 | should | not checked |
+| MODE-143 | This ROM preserves the sequencer, graphics-controller and CRTC index registers as the caller left them (project contract, CONV-9). Before each first access to the attribute controller, establish its index state by reading Input Status 1 (B00-9). No final attribute-controller flip-flop state is specified. | CONV-9/project decision and B00-9 | must | S3ROM 'VBE 4F05 regs, SR index' (4F05) |
+
+| ID | Rule | Source | Strength | Checked by |
+| --- | --- | --- | --- | --- |
+| MODE-151 | A mode set that clears video memory (4F02 with bit 15 = 0 clears; the VGA AH=00h mode set clears as the IBM reference has it) may clear it with a graphics-engine rectangle fill: the engine writes display memory itself, without PCI bus traffic, and the data book expects large engine transfers to be faster than CPU writes ("In general, large image transfers to display memory can be performed faster using the Graphics Engine", T32/64 13.1). No clear time is promised, and a CPU loop over the PCI window is also conforming; which method a ROM uses is a project design choice. The memory reads back as cleared either way | T32/64 13, 13.1, 13.3.3 (9AE8h 0010b rectangle fill), 7.4, Fig 1-1, 6.1; V+ 15.2; VBE 1.2 4F02 bit 15; [`docs/chip-rules.md`](../chip-rules.md) ENG-2, ENG-3, ENG-4 | should (engine fill allowed and expected faster); must (the memory content after the clear) | not checked (the clear times are INFO lines in S3ROM, not judged) |
+
+## Return to a standard VGA mode (00h-13h)
+
+| ID | Rule | Source | Strength | Checked by |
+| --- | --- | --- | --- | --- |
+| MODE-144 | A mode set of 00h-13h (AH=00h, or 4F02 with a VGA mode number) after any packed mode produces exactly the registers, BIOS data and memory of the same mode set from a clean state (B00-22): the standard registers get IBM's values (B00-7) and every S3 register that a packed mode changes is reset to its VGA state (MODE-145 to MODE-149) | [`docs/bios-rules.md`](../bios-rules.md) B00-7, B00-22; AGENTS.md (standard modes unchanged) | must | VALIDATE 'Mode nnh after xxxx' (pass 2, every line as in pass 1); VALIDATE 'Mode 03 after all tests vs baseline'; make 764-ref-compare |
+| MODE-145 | Colour mode and clocks back to VGA: CR67 = 00h; SR15 bit 4 = 0 and bit 6 = 0; SR18 bit 7 = 0; SRB bits 7-3 = 0; CR33 bit 3 = 0 (VCLK source per CR33 bit 3: with bit 3 = 0, VCLK is the external pass-through clock or DCLK/2 in the 4-bit modes (AR10 bit 6 "256 CLR" = 1 assembles 8-bit video at half the internal dot-clock, CR3A bit 4 = 0), which makes mode 13h run at VCLK = DCLK/2; bit 3 = 1 would force VCLK = internal DCLK); MISC bits 3-2 from IBM's table (00b 25.175 MHz, 01b 28.322 MHz), for which the chip loads its own PLL values into SR12/SR13, with SR15 bit 1 = 1 (left 1) and SR15 bits 5 and 0 = 0. SR12/SR13 are not written for a VGA mode | T32/64 9.2, 9.3, SR12, SR13, SR15, SR18, CR33 bit 3 (15-4), AR10 bit 6, CR3A bit 4 (T64-CLK-1, REG-3) | must | VALIDATE 'Mode nnh after xxxx' fail 8 (refresh 70/60 Hz), fail 40 (refresh vs registers); VALIDATE 'Mode 13h' |
+| MODE-146 | Memory mapping back to VGA: CR31 bit 3 = 0 (IBM mapping: GR06 selects the window), bits 5-4 = 0, bit 1 = 0, bit 6 = 0 (all VGA modes run at 28.3 MHz or less); CR31 bits 0 and 2 may be 1 (bit 0 with a bank of 0 changes nothing; bit 2, the 16-bit VGA memory path, is the data book's option for text modes, MQ-8). CR32 bit 6 = 1 (wrap at 256 KB, VGA compatibility). CR35 bits 3-0 = 0, CR51 = 00h, CR69 = 00h, CR6A = 00h; CR58 bit 4 = 0 and 4AE8h bits 0, 2, 4 = 0; CR50 = 00h; CR43 = 00h | T32/64 CR31, CR32 bit 6 ("For standard VGA compatibility ... this bit is set to 1"), CR35, CR50, CR51, CR58, CR69, CR6A, 4AE8h; T64-CLK-2 | must (bit 3, 5-4, CR51, CR69, CR6A, CR58 bit 4), should (CR32 bit 6) | VALIDATE 'Mode nnh after xxxx' fail 10 (memory in the mode's window); S3ROM 'VGA Mode nnnn' (CR58 column) |
+| MODE-147 | Timing extensions back to VGA: CR5D = 00h, CR5E = 00h, CR42 = 00h, CR3C = 00h; CR34 bit 4 = 0 (the VGA's own fetch start; CR3B then has no effect); CR3A bit 4 = 0 (attribute controller in its 4-bit configuration), bit 3 = 0, bit 5 = 0; CR3A bit 2 = 0 with CR11 bit 6 = 0, IBM's default 3 refresh cycles per line (decision B-3: public IBM default, and 3 x 31.5 kHz = 94,500 cycles/s covers the fitted DRAM's 512 per 8 ms = 64,000/s; retention on the card stays an acceptance check, separate from this rule) | T32/64 CR3A, CR34, CR5D, CR5E, CR42 | must | VALIDATE 'Mode nnh after xxxx' fail 1, 8 |
+| MODE-148 | Display FIFO in the VGA modes: CR60 = FFh and M = 31 (CR54 = F8h), the same pair as mode 101h (MODE-136). The VGA byte rate is at most 12.6 MB/s (4 bytes per 8 pixels at 25.175 MHz in the planar modes, 1 byte per 2 dots in 13h, 3 bytes per 9 dots at 28.322 MHz in text), below 101h's 25.175 MB/s, so the 101h drain still fits. Written with the screen off. Whether M acts in the VGA modes is MQ-6 | T32/64 7.4, CR54, CR60 (T64-MEM-1); MODE-136 | derived | not checked (S3ROM timings and VIDSPEED in the VGA modes on the card) |
+| MODE-149 | CR40 bit 0 = 0 at the end of a VGA mode set (enhanced registers locked again by read-modify-write, after checking that the graphics engine is idle, 9AE8h bit 9 = 0), unless the lock rule of MODE-139 says it was 1 before the call | T32/64 11.2.2 (T64-REG-1) | should | not checked |
+| MODE-150 | Registers this part never writes in a mode set, VGA or packed: SR10/SR11 (MCLK), CR36, CR37, CR68 (strapping), CR59/CR5A (linear base, the PCI BAR), CR41, CR52, CR6B, CR6C (BIOS flag registers), CR66, CR53, SRA, SRD | T32/64 CR36, CR37, CR68, CR59-5A (T64-REG-2), CR6B (T64-MEM-6); AGENTS.md (strapping) | must | VALIDATE POST lines; emu t_windows (CR59/CR5A after 4F02) |
+
+## Open questions
+
+3. **[Answered - card/bench on the V1-940, 15 November 2026]** (#200 A6) **MQ-3** Pipeline offset: IBM's VGA tables place HSYNC two character clocks later than DMT's 640x480
+   position (CR04 = 54h for 656 pixels). Does the Trio64's enhanced mode pipeline need an offset too
+   for the DMT sync to come at the DMT position? MODE-114 adds none. Answered on the V1-940: no offset is needed - CR04 swept 51h/52h/54h/55h around the BIOS's 53h in 101h with the monitor's auto-centering off gives five clean pictures in the same position, 59.6 Hz / 31.2 kHz / 525 lines measured (OSD 31.3 kHz / 59.7 Hz); the BIOS's CR04 = 53h stands (MODE-114's no-offset).
+4. **[Project choice - MODE-119 rounds to the nearest integer]** **MQ-4** T32/64 9.1 step 2 writes M = [f x (N+2) x 2^R / fREF] - 2 with brackets that may mean
+   rounding or truncation. MODE-119 rounds to the nearest integer; with truncation the first N meeting
+   0.5 % changes for 40 and 65 MHz.
+5. **[Answered for the DSP-3364P (MODE-130) and for the VGA modes (decision B-3: IBM's default 3 per line, CR3A bit 2 = 0 with CR11 bit 6 = 0, see MODE-147); remainder answered on the V1-940, 15 November 2026]** (#200 B3) **MQ-5** Memory refresh per scan line (CR3A bits 2-0 with bit 2 = 1, or CR11 bit 6 when bit 2 = 0):
+   the data book's example (1 per line) is a 1024x768 mode at 75 Hz (about 60 kHz). At 31.5 kHz (640x480,
+   640x400 and the VGA modes) one refresh per line gives 31500 per second; the DRAM's refresh need
+   (cycles per ms of the V53C16256H and of EDO parts) is not in the project's notes. Which count should
+   each mode use, and should the VGA modes keep IBM's CR11 bit 6 = 0 (3 per line) with CR3A bit 2 = 0?
+   Partly answered (1 November 2026): the DSP-3364P carries four Mosel Vitelic V53C16256H-50 (256K x
+   16 fast page DRAM, 50 ns); the family's data sheet (Mosel 1993 memory data book, V53C16256/18256)
+   asks for 512 refresh cycles in 8 ms, one every 15.6 us. Assuming one refresh per CRTC line,
+   blanking lines included, a mode needs at least 64 kHz / line rate cycles per line, rounded up: 3 at
+   31.5 kHz (2.03), 2 at 37.9 kHz (800x600, 1.69) and 48.4 kHz (1024x768, 1.32), 1 at 64 kHz and above
+   (1280x1024). One per line (CR3A = 15h) is below the data sheet in every mode under 64 kHz, as is
+   the data book's example at its 60 kHz (0.94). Answered for the DSP-3364P in MODE-130 (2 November
+   2026, after an outside review: MODE-130 had kept n = 1, against this answer, and the formula here
+   read line rate / 64 kHz, inverted). The V53C16256H data sheet (Rev. 2.3, 1997) confirms 512 cycles in
+   8 ms for the -50 grade. Still open: whether the chip refreshes on every line including vertical
+   blanking (if not, the count must cover the active lines only and rises), the fitted part's revision on
+   the card, retention under a sustained mode measured on the card, and other boards' parts (EDO parts
+   of the Trio64V+/V2 cards). Answered on the V1-940 (1 MB, 50.11 MHz): the chip refreshes during vertical blanking under a sustained mode - VRAM retention 0 errors after 10, 30 and 60 s with the mode up (S3COMPAT /N).
+6. **[Answered - card/bench on the V1-940, 15 November 2026]** (#200 C3) **MQ-6** Does the M parameter act in the VGA modes on the Trio64 (MODE-148), and is M = 31 there safe
+   on the card? The Vision968 book uses M in VGA modes only, the Trio64 book does not limit it. Answered on the V1-940 at 50.11 MHz: M = 31 (CR54 = F8) causes no streaks and no timing change in any tested mode - VGA 03h/12h/13h clean at the BIOS's M, the VESA equivalents 100h/103h/105h at M = 31 clean with unchanged timings (69.7/31.2/449, 60.7/38.1/628, 59.8/48.2/807 lines), S3TEST 25 PASS / 0 FAIL.
+7. **[Answered - card/bench on the V1-940 and under Windows 98, 15 November 2026]** (#200 D2) **MQ-7** CR40 bit 0 after a packed mode set: left 1 so a driver can use the graphics engine at once,
+   or restored as found (MODE-139)? Which do the Windows 9x driver and DOS programs expect? Answered: left 1. On the V1-940 CR40 = F1 while 101h is up in DOS, and the Windows 98 driver leaves CR40 = F1 in both desktop modes (S3REGS32); a text mode set restores F0. BIOS and driver agree: bit 0 stays 1 after a packed/enhanced mode set, so a driver can use the graphics engine at once.
+8. **[Answered - card/bench on the V1-940, 15 November 2026]** (#200 B4) **MQ-8** CR31 bit 2 (16-bit VGA memory bus) in the planar and CGA graphics modes: the data book calls
+   it useful in text modes "when VGA graphics controller functions are typically not used". Safe in
+   0Dh-12h, or 0 there? Answered on the V1-940: safe - S3COMPAT /B with CR31 = 05 (bit 2 set) for the whole run passes 131 PASS / 0 FAIL with the planar modes 0Dh-12h and 102h included, so the bit may stay set there.
+11. **[Answered for 101h by data-book arithmetic and on a real 1 MB card by card/bench, 15 November 2026]** (#200 C2) **MQ-11** Answered for mode 101h by MODE-136. The 1 MB FIFO is 64 bytes, and M = 31 drains about
+    36 bytes at the default 50.11 MHz (30 at 59.96 MHz), which fits. No 1 MB card has been run, so that fit is the data book's
+    arithmetic only. The V1-940 is a real 1 MB card (64-byte FIFO): no streaks at M = 31 in 101h at 50.11 MHz - the same run as C1, identical timing and picture with CR54 = F8 and without.
+12. **[Answered - card/bench on the V1-940, 15 November 2026]** (#200 C1) **MQ-12** The 5-MCLK and 6-MCLK models are not the rule for 101h. At 60 MHz the DSP-3364P showed
+    white dots in windowed video with the 5-MCLK model (#82). MODE-136 uses M = 31 instead. Whether
+    101h streaks at that M on the card is still the acceptance check. Answered on the V1-940: no streaks - `VBESHOW /O CR54=F8 101` vs the control gives identical timing (59.6 Hz, 31.2 kHz, 525 lines) and an identical clean picture at 50.11 MHz; the acceptance check passes and MODE-136's M = 31 stands.
+14. **[Answered - card/bench on the V1-940, 15 November 2026]** (#200 A7) **MQ-14** SR01 bit 5: on the Trio64V2 the screen off takes effect up to 3 HSYNCs later (V2-REG-6);
+    must a Trio64 mode set wait before it writes CR54/CR60? The Trio64 book is silent. Answered on the V1-940: no wait is needed - `VBESHOW /O SR01=20 /O CR54=F8 /O CR60=FF 101` blanks the screen at once (the writes confirmed in a register dump) with timing identical to the control (59.6 Hz / 31.2 kHz / 525 lines), so CR54/CR60 written right after the mode set take effect immediately.
+16. **[Project choice - the border/blanking decision; the second-pass review's B-9 rewrite makes it one]** **MQ-16** The DMT border of 640x480 at 60 Hz (checked against DMT 1.0 Rev. 10 ([VESA-DMT-1.13.pdf](https://glenwing.github.io/docs/VESA-DMT-1.13.pdf) (public copy); 640x480@60 extract [`primary-extracts/dmt-640x480-60hz.md`](primary-extracts/dmt-640x480-60hz.md)), 2 November 2026).
+    DMT gives this timing an 8-pixel right and left border and an 8-line bottom and top border inside
+    the totals: horizontal blanking from pixel 648 for 144 pixels (to 791), vertical blanking from line
+    488 for 29 lines (to 516); the 640x480 at 72 Hz entry has the same borders, no other DMT timing of
+    this part has any. The porches, sync positions and totals of the timing table above are DMT's
+    (front porch 16 and back porch 48 include the 8-pixel borders). MODE-112 and MODE-115 instead blank
+    from the edge of the active area (CR02 = HA, CR15 = Vactive - 1), so the border shows black, not the
+    overscan colour. IBM's mode 12h ([`docs/bios-rules.md`](../bios-rules.md), VGATEST) follows DMT
+    vertically and not horizontally: CR15 = E7h with CR07 bit 3 (line 487) and CR16 = 04h (516), DMT's
+    border; but CR02 = 50h (blanking from pixel 640) to counter value 98 (CR03 82h, CR05 bit 7 = 1), the
+    same 144 pixels 8 pixels earlier than DMT. DMT 640x480@60 includes 8 pixel horizontal and 8 line vertical borders. MODE-112/115 currently choose to blank those regions while retaining DMT active area, syncs and totals. A change to DMT border programming requires an explicit project decision and new derived register values.
+    VESA CVT 1.2 (2013, section 5.2; it does not redefine DMT timings) has the same model as DMT: a
+    margin is part of the total active pixels and lines, and blanking lies outside it.
+Classified by the owner: every question below is labelled [Answered], [Project choice], [Open decision (owner)] or [Open observation - card/bench], or [Deferred by scope]. None blocks the clean side: it may write correct code with each question so labelled.
+
+## Sources disagree
+
+- T32/64 table 11-3 says 4AE8h bit 2 "selects between 4 (=0) and 8 (=1) bits/pixel"; the 4AE8h register
+  description says 0 = 8 or more bits per pixel, 1 = 4 bits per pixel. MODE-132 follows the register
+  description.
+- T32/64 table 4-6 note 2 gives "the maximum DCLK rate with clock doubling" as 67.5 MHz, table 8-1 the
+  same 67.5 MHz as the mode 8 DCLK with a 135 MHz pixel rate: both mean VCLK, the halved clock; the PLL
+  itself runs at the pixel rate (MODE-119, MODE-122).
+- T32/64 CR69 description: bits 3-0 hold display start bits 19-16; table 12-1 says the start address is
+  20 bits with "bits 4-0 of CR69". MODE-128 uses bits 3-0.
+- T32/64 9.3 says DCLK halving for 4-bit modes "is enabled by setting bit 4 of SR15 to 1 and clearing
+  bit 3 of CR33"; the CR33 bit 3 description (15-4) has the halving follow AR10 bit 6 or CR3A bit 4
+  alone: with CR33 bit 3 = 0, "VCLK is the external VCLK ... or is divided by 2 for 4 bits/pixel
+  modes (see bit 6 of AR10 or bit 4 of CR3A) or is the internal DCLK"; with bit 3 = 1, VCLK is the
+  internal DCLK. MODE-145 keeps SR15 bit 4 = 0 in the VGA modes (mode 13h measures 70 Hz on the
+  card with it 0). SR15 bit 4 itself is "Divide DCLK by 2" in the register description (14-15);
+  SR01 bit 3 halves only the CRTC character clock (SR1 bit 3, CLK-7).
+- T32/64 9.1 puts N in "bits 15-11 of SR12" and 9.2 gives the power-on DCLK as 25.125 MHz; the register
+  descriptions (bits 4-0; 25.175 MHz) are followed ([`docs/chip-rules.md`](../chip-rules.md) "Datasheet errors").
