@@ -79,7 +79,7 @@ by the data book procedure and the rates it gives.
 
 | Mode | PPC | HT (CC) | Active (CC) | Sync start-end (CC) | Blank width (CC, MODE-112, MODE-113) | V total | V sync start-end | PLL M, N, R | DCLK (MHz) | Frame rate (Hz) | CR5D bits 3/5 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 101h | 8 | 100 | 80 | 82-94 | 19 | 525 | 490-492 | 40, 1, 3 | 25.057 | 59.66 | no |
+| 101h | 8 | 100 | 80 | 82-94 | 18 | 525 | 490-492 | 40, 1, 3 | 25.057 | 59.66 | no |
 
 ## Mode list and memory
 
@@ -105,7 +105,7 @@ by the data book procedure and the rates it gives.
 | MODE-109 | Pixels per character clock (PPC) and DCLKs per character clock (DPC) in 101h (colour mode 0, 8 bpp): PPC = DPC = 8; 640x480 has HT = 100 CC | T32/64 table 8-1 (pixels per VCLK), 8.1.2, 9.3 | must | VALIDATE 'VBE VESA nnnn' fail 400 (measured refresh against the rate the registers give with this rule; the factor 2 is WARN 01): passed on the DSP-3364P for 110h-117h on 31 October 2026 (card run of the VALIDATE 'VBE VESA nnnn' lines) |
 | MODE-110 | CR43 bit 7 (horizontal counter double mode) = 0 and CR43 bit 2 (old offset bit 8) = 0: CR43 = 00h. The horizontal values are programmed as counted by MODE-109, not halved for the double mode | T32/64 CR43, table 12-1 ("Bit 7 of CR43 doubles the parameter size") | should | not checked (MQ-1) |
 | MODE-111 | With HT = Htotal / PPC, HA = Hactive / PPC, HSS = (Hactive + front porch) / PPC and HSE = (Hactive + front porch + sync width) / PPC (all integers for the timings of this part): Horizontal Total CR00 (bit 8 in CR5D bit 0) = HT - 5; Horizontal Display End CR01 (bit 8 in CR5D bit 1) = HA - 1; Start Horizontal Blank CR02 (bit 8 in CR5D bit 2) = HA; Start Horizontal Sync CR04 (bit 8 in CR5D bit 4) = HSS; End Horizontal Sync CR05 bits 4-0 = the low 5 bits of HSE; End Horizontal Blank (MODE-112) in CR03 bits 4-0 and CR05 bit 7. CR03 bit 7 = 1 and bits 6-5 = 0 (no display enable skew); CR05 bits 6-5 = 0 (no sync skew) | T32/64 table 11-2, CR0-CR5, CR5D; VGADOC VGAREGS.TXT (CR03 bit 7, skew bits) | must | VALIDATE 'VBE VESA nnnn' fail 100 (geometry), fail 400; S3ROM 'VBE Mode nnnn' (line total) |
-| MODE-112 | Horizontal blanking covers everything outside the active display: it starts at HA and ends at HT - 1 (End Horizontal Blank = the low 6 bits of HT - 1). It must never end inside the active display, which a value of HT or above would do (the 6-bit compare then matches in the next line) | T32/64 table 11-2 (End Horizontal Blank: "least significant six bits of the character clock counter value at which horizontal blanking ends"); Project blanking choice using T32/64 table 11-2 register encoding; DMT fixes active area, totals and sync positions but includes an 8 pixel/8 line border. | must (project blanking choice) | not checked (a check of CR02/CR03/CR05 against CR00/CR01 in VALIDATE 'VBE VESA nnnn') |
+| MODE-112 | Horizontal blanking covers everything outside the active display: it starts at HA and ends at HT - 2 (End Horizontal Blank = the low 6 bits of HT - 2; 22h in 101h). It must never end inside the active display, which a value of HT or above would do (the 6-bit compare then matches in the next line), and it must not end at HT - 1: on the 86C764-P the blank end 23h (HT - 1) in 101h is not met in the line and blanking runs on to character clock 35 of the next, so the left 280 pixels of every line stay black, while 22h (HT - 2) and 18h show the whole line. HT - 2 is also where the IBM standard modes with HT = 100 end the blank (CR03 = 82h with CR05 bit 7 = 1) | T32/64 table 11-2 (End Horizontal Blank: "least significant six bits of the character clock counter value at which horizontal blanking ends"); IBM (VGATEST's register values of the standard modes: the blank end at HT - 2); black-box observation (the 86C764-P card, 1 MB and 2 MB, CR5D = 00h: VBESHOW 101, PC Player Benchmark and Chris's 3D Benchmark at 640x480; Q-2026-11-23-3); Project blanking choice using T32/64 table 11-2 register encoding; DMT fixes active area, totals and sync positions but includes an 8 pixel/8 line border. | must (project blanking choice; the end at HT - 2 from the card) | not checked (a check of CR02/CR03/CR05 against CR00/CR01 in VALIDATE 'VBE VESA nnnn') |
 | MODE-113 | The 6-bit blank end and the 5-bit sync end limit the blank to 64 and the sync pulse to 32 character clocks; 101h needs neither extension: CR5D bits 3 and 5 (extension bits) = 0 | T32/64 CR5D bits 3 and 5, table 11-2 | must | VALIDATE 'VBE VESA 0116', 'VBE VESA 0117' fail 400 (the total only); the pulse widths are not checked |
 | MODE-114 | Sync positions as DMT gives them, measured from the first active pixel; no pipeline offset is added (MQ-3) | DMT; T32/64 table 11-2 | should | not checked (a monitor's position and the sync width readout on a card) |
 | MODE-115 | Vertical registers, with Vtotal, Vactive and the porches in lines: Vertical Total CR06 (bit 8 CR07 bit 0, bit 9 CR07 bit 5, bit 10 CR5E bit 0) = Vtotal - 2; Vertical Display End CR12 (bits 8, 9, 10: CR07 bits 1 and 6, CR5E bit 1) = Vactive - 1; Vertical Retrace Start CR10 (bits 8, 9, 10: CR07 bits 2 and 7, CR5E bit 4) = Vactive + front porch; Vertical Retrace End CR11 bits 3-0 = the low 4 bits of (Vactive + front porch + sync width); Start Vertical Blank CR15 (bits 8, 9, 10: CR07 bit 3, CR09 bit 5, CR5E bit 2) = Vactive - 1 (the data book: "scan lines at which vertical blanking begins - 1"); End Vertical Blank CR16 = the low 8 bits of Vtotal - 1 | T32/64 table 11-2, CR5E; VGADOC VGAREGS.TXT (CR07, CR09); Project blanking choice using T32/64 table 11-2 register encoding; DMT fixes active area, totals and sync positions but includes an 8 pixel/8 line border. | must (project blanking choice) | VALIDATE 'VBE VESA nnnn' fail 100, 400 |
@@ -175,6 +175,9 @@ by the data book procedure and the rates it gives.
 
 ## Open questions
 
+2. **[Answered by MODE-113 (all modes): the bits stay 0, so no mode needs their unit; the unit itself stays an open observation in #293]** (#200 A5; Q-2026-11-24-2) [Later milestones; not in the milestone 1-4 crossing] **MQ-2** CR5D bits 3 and 5 extend BLANK and HSYNC by 64 and 32 "DCLKs": in 15/16 bpp, is that 16 and
+   8 character clocks (DCLK = pixel clock, 4 per character clock), as MODE-113 assumes for 116h/117h?
+   A card readout of the sync width (monitor information) would settle it. Moved to #293: the sync-width readout is the one reading still missing (the bench OSD shows only resolution/fH/fV); the CR5D runs themselves are done (#200).
 3. **[Answered - card/bench on the V1-940, 15 November 2026]** (#200 A6) **MQ-3** Pipeline offset: IBM's VGA tables place HSYNC two character clocks later than DMT's 640x480
    position (CR04 = 54h for 656 pixels). Does the Trio64's enhanced mode pipeline need an offset too
    for the DMT sync to come at the DMT position? MODE-114 adds none. Answered on the V1-940: no offset is needed - CR04 swept 51h/52h/54h/55h around the BIOS's 53h in 101h with the monitor's auto-centering off gives five clean pictures in the same position, 59.6 Hz / 31.2 kHz / 525 lines measured (OSD 31.3 kHz / 59.7 Hz); the BIOS's CR04 = 53h stands (MODE-114's no-offset).
@@ -248,3 +251,64 @@ Classified by the owner: every question below is labelled [Answered], [Project c
   SR01 bit 3 halves only the CRTC character clock (SR1 bit 3, CLK-7).
 - T32/64 9.1 puts N in "bits 15-11 of SR12" and 9.2 gives the power-on DCLK as 25.125 MHz; the register
   descriptions (bits 4-0; 25.175 MHz) are followed ([`docs/chip-rules.md`](../chip-rules.md) "Datasheet errors").
+
+## Later milestones (not reviewed for milestones 1-4; does not cross)
+
+The full mode tables and the rows for all packed modes, kept on the dirty side for later milestones
+(leak review B-8 kept only 101h and the VGA return; rule LR-8: out-of-scope rows stay uncleared rather
+than cut). A row here named "(all modes)" is the full form of the in-scope row with the same ID above.
+
+| Mode | Resolution | Colours | B | Colour mode (CR67 7-4) | Pitch (bytes) | Memory (bytes) | 1 MB | 2 MB | 4 MB | Timing (MODE-104) | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 100h | 640x400 | 256 | 1 | 0 (0000b) | 640 | 256000 | yes | yes | yes | IBM 400-line, 70 Hz | offered |
+| 101h | 640x480 | 256 | 1 | 0 | 640 | 307200 | yes | yes | yes | DMT 640x480 60 Hz | offered |
+| 102h | 800x600 | 16 (planar) | - | - | 100 per plane | 240000 | yes | yes | yes | - | not a packed mode: part C (VBE-10) |
+| 103h | 800x600 | 256 | 1 | 0 | 800 | 480000 | yes | yes | yes | DMT 800x600 60 Hz | offered |
+| 104h | 1024x768 | 16 (planar) | - | - | 128 per plane | 393216 | yes | yes | yes | - | not a packed mode: part C (VBE-10) |
+| 105h | 1024x768 | 256 | 1 | 0 | 1024 | 786432 | yes | yes | yes | DMT 1024x768 60 Hz | offered |
+| 106h | 1280x1024 | 16 (planar) | - | - | 160 per plane | 655360 | - | - | - | - | not offered (MODE-102) |
+| 107h | 1280x1024 | 256 | 1 | 8 (0001b), clock-doubled | 1280 | 1310720 | no | yes | yes | DMT 1280x1024 60 Hz | offered with 2 or 4 MB |
+| 108h-10Ch | text 80x60, 132x25, 132x43, 132x50, 132x60 | 16 | - | - | - | - | - | - | - | - | text modes: outside this part (MQ-9) |
+| 10Dh, 10Eh, 10Fh | 320x200 | 32K, 64K, 16M | 2, 2, 4 | - | - | - | - | - | - | - | not offered (MODE-102) |
+| 110h | 640x480 | 32K (5:5:5) | 2 | 9 (0011b) | 1280 | 614400 | yes | yes | yes | DMT 640x480 60 Hz | offered |
+| 111h | 640x480 | 64K (5:6:5) | 2 | 10 (0101b) | 1280 | 614400 | yes | yes | yes | DMT 640x480 60 Hz | offered |
+| 112h | 640x480 | 16M (8:8:8) | 4 | 13 (1101b) | 2560 | 1228800 | no | yes | yes | DMT 640x480 60 Hz | offered with 2 or 4 MB |
+| 113h | 800x600 | 32K | 2 | 9 | 1600 | 960000 | yes | yes | yes | DMT 800x600 60 Hz | offered |
+| 114h | 800x600 | 64K | 2 | 10 | 1600 | 960000 | yes | yes | yes | DMT 800x600 60 Hz | offered |
+| 115h | 800x600 | 16M | 4 | 13 | 3200 | 1920000 | no | yes | yes | DMT 800x600 60 Hz | offered with 2 or 4 MB |
+| 116h | 1024x768 | 32K | 2 | 9 | 2048 | 1572864 | no | yes | yes | DMT 1024x768 60 Hz | offered with 2 or 4 MB |
+| 117h | 1024x768 | 64K | 2 | 10 | 2048 | 1572864 | no | yes | yes | DMT 1024x768 60 Hz | offered with 2 or 4 MB |
+
+| Timing | Pixel clock | H active, front porch, sync, back porch (total) | H sync | V active, front porch, sync, back porch (total) | V sync | Line rate | Frame rate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 640x400 70 Hz (IBM) | 25.175 MHz | 640, 16, 96, 48 (800) | negative | 400, 12, 2, 35 (449) | positive | 31.47 kHz | 70.09 Hz |
+| 640x480 60 Hz (DMT) | 25.175 MHz | 640, 16, 96, 48 (800) | negative | 480, 10, 2, 33 (525) | negative | 31.47 kHz | 59.94 Hz |
+| 800x600 60 Hz (DMT) | 40.000 MHz | 800, 40, 128, 88 (1056) | positive | 600, 1, 4, 23 (628) | positive | 37.88 kHz | 60.32 Hz |
+| 1024x768 60 Hz (DMT) | 65.000 MHz | 1024, 24, 136, 160 (1344) | negative | 768, 3, 6, 29 (806) | negative | 48.36 kHz | 60.00 Hz |
+| 1280x1024 60 Hz (DMT) | 108.000 MHz | 1280, 48, 112, 248 (1688) | positive | 1024, 1, 3, 38 (1066) | positive | 63.98 kHz | 60.02 Hz |
+
+| Mode | PPC | HT (CC) | Active (CC) | Sync start-end (CC) | Blank width (CC, MODE-112, MODE-113) | V total | V sync start-end | PLL M, N, R | DCLK (MHz) | Frame rate (Hz) | CR5D bits 3/5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 100h | 8 | 100 | 80 | 82-94 | 18 | 449 | 412-414 | 40, 1, 3 | 25.057 | 69.76 | no |
+| 101h | 8 | 100 | 80 | 82-94 | 18 | 525 | 490-492 | 40, 1, 3 | 25.057 | 59.66 | no |
+| 103h | 8 | 132 | 100 | 105-121 | 30 | 628 | 601-605 | 54, 3, 2 | 40.091 | 60.45 | no |
+| 105h | 8 | 168 | 128 | 131-148 | 38 | 806 | 771-777 | 89, 3, 2 | 65.148 | 60.14 | no |
+| 107h | 8 | 211 | 160 | 166-180 | 49 | 1066 | 1025-1028 | 104, 5, 1 | 108.409 (VCLK 54.20) | 60.25 | no |
+| 110h, 111h | 4 | 200 | 160 | 164-188 | 38 | 525 | 490-492 | 40, 1, 3 | 25.057 | 59.66 | no |
+| 112h | 8 | 100 | 80 | 82-94 | 18 | 525 | 490-492 | 40, 1, 3 | 25.057 | 59.66 | no |
+| 113h, 114h | 4 | 264 | 200 | 210-242 | 62 | 628 | 601-605 | 54, 3, 2 | 40.091 | 60.45 | no |
+| 115h | 8 | 132 | 100 | 105-121 | 30 | 628 | 601-605 | 54, 3, 2 | 40.091 | 60.45 | no |
+| 116h, 117h | 4 | 336 | 256 | 262-294 | 64 (MODE-113) | 806 | 771-777 | 89, 3, 2 | 65.148 | 60.14 | no |
+
+| ID | Rule | Source | Strength | Checked by |
+| --- | --- | --- | --- | --- |
+| MODE-102 (all modes) | Not offered: 106h (1280x1024 in 16 planar colours needs 108 MHz in a 4-bit VGA-style mode, which has no clock doubling; colour mode 0 allows 80 MHz, CLK-1) and 10Dh-10Fh (320x200 at 70 Hz needs a 12.59 MHz pixel clock; the PLL cannot make it - the lowest output is 135 MHz / 8 = 16.9 MHz, PLL-1 with R at most 3 - but a 25.175 MHz DCLK halved by SR15 bit 4 gives it: MQ-9, answered; the modes stay out of the first version by scope). No mode is offered interlaced, and no mode whose timing exceeds the colour mode's clock limit (MODE-120): 1024x768 in 16M colours (65 MHz > 50 MHz in mode 13) and 1280x1024 in 32K/64K colours (108 MHz > 80 MHz in modes 9/10) do not exist on the Trio64 at 60 Hz. So 4F00h does not list 106h, and 4F01h and 4F02h for it return AX = 014Fh: the list carries the modes the BIOS supports, and the data book's resolution table (T32/64 table 1-2, 1280x1024x4) names what the chip can address, not a timing within the clock limit (Q-2026-11-24-4) | T32/64 table 8-1 (CLK-1), table 1-2, 9.1 (PLL-1); VBE12 6.2 (VideoModePtr: "a list of supported ... mode numbers"); project design choice ([`docs/clean-room.md`](../clean-room.md) "The parts of the clean ROM", scope of the first version: 60 Hz or more, never interlaced; owner decision 24 November 2026) | must | emu t_errors; VALIDATE 'VBE VESA nnnn' (WARN 10 interlace, WARN 02 DCLK above the maximum) |
+| MODE-109 (all modes) | Pixels per character clock (PPC) and DCLKs per character clock (DPC) by colour mode: mode 0 (8 bpp): 8 and 8; mode 8 (8 bpp clock-doubled, VCLK = DCLK / 2, two pixels per VCLK): 8 pixels per character clock, 8 DCLKs; modes 9 and 10 (15 and 16 bpp): 4 pixels per character clock, 4 DCLKs, so every horizontal value is twice that of the same resolution in 8 bpp; mode 13 (4 bytes per pixel): 8 and 8. Example: 640x480 has HT = 100 CC in 8 and 32 bpp, 200 CC in 15 and 16 bpp; 1280x1024 in mode 8 (107h, SR15 bit 4 = 1) has HT = 211 CC. A program that measures the line after 4F02h sees DMT's totals in pixels in every mode: 800 (110h-112h), 1056 (113h-115h), 1344 (116h, 117h), 1688 (107h), so the line rate is the DCLK of MODE-119 divided by that total (31.3 kHz for 25.057 MHz and 800 pixels) (Q-2026-11-24-1) | T32/64 table 8-1 (pixels per VCLK), 8.1.2, 9.3; VGADOC S3.TXT CR46/CR47 ("For 64k modes this value should be twice the actual X co-ordinate"); the 15/16 bpp factor is not stated in the data book (MQ-1, answered by card runs: black-box observation, the measured line rate of 110h-117h on the DSP-3364P, and on the V1-940 CR43 bit 7 halving the line rate of 110h and 111h) | must | VALIDATE 'VBE VESA nnnn' fail 400 (measured refresh against the rate the registers give with this rule; the factor 2 is WARN 01): passed on the DSP-3364P for 110h-117h on 31 October 2026 (card run of the VALIDATE 'VBE VESA nnnn' lines) |
+| MODE-113 (all modes) | CR5D bit 3 (EHB+64) and bit 5 (EHS+32) = 0 in every mode. Their unit is not settled: the data book says the pulses are "extended by 64 DCLKs" and "by 32 DCLKs", VGADOC asks whether the bits are a further compare bit instead, and on an 86C764-P card either bit alone, set in 800x600 at 16 bpp, stops HSYNC, and bit 5 alone in 640x480 at 15 bpp makes the monitor lose lock, which an extension by 64 or 32 DCLKs (16 or 8 character clocks at 4 DCLKs a character clock) would not do. So the blank is at most 64 and the sync at most 32 character clocks: the blank ends at HT - 2 (MODE-112) or 64 CC after it starts, whichever comes first; the sync starts at DMT's position (MODE-114) and is DMT's width, or 32 CC where DMT's is longer. End Horizontal Blank and End Horizontal Sync end the pulse at the first character clock after its start whose low 6 or 5 bits equal the field, so a field equal to the low bits of the start gives the full 64 or 32 CC. Of the modes of this part only 116h and 117h reach the limits: blank 64 CC for 78 (from 256 to 320; the rest up to HT - 2 shows the overscan colour, AR11 = 00h), sync 32 CC (128 pixels) for DMT's 34 (136 pixels); 113h and 114h have DMT's 32 CC sync exactly (Q-2026-11-24-2) | T32/64 CR5D bits 3 and 5, table 11-2; VGADOC S3.TXT CR5D (the note asking whether the bits extend the pulse or are a compare bit), VGAREGS.TXT CR03 and CR05 (the end compare); black-box observation (V1-940, 86C764-P, 1 MB, 15 November 2026: CR5D bits 3 and 5 set one at a time and together in 640x480x15 and 800x600x16; 800x600x16 with a 32 CC sync whose end field equals the low 5 bits of its start syncs at 38.1 kHz and the monitor locks); project design choice (the bits stay 0 and the shorter sync of 116h/117h; owner decision 24 November 2026) | must | VALIDATE 'VBE VESA 0116', 'VBE VESA 0117' fail 400 (the total only); the pulse widths are not checked (a check of CR02-CR05 and CR5D against CR00 in VALIDATE 'VBE VESA nnnn') |
+
+### Worked example: 114h (800x600, 64K colours) on a 2 MB board at MCLK 54.9 MHz
+
+- HT = 1056 / 4 = 264, HA = 200, HSS = 840 / 4 = 210, HSE = 968 / 4 = 242 (32 CC, no extension),
+  blank 200 to 262 (62 CC, no extension, MODE-112). CR00 = 259 (CR5D bit 0 = 1, CR00 = 03h), CR01 = 199 = C7h,
+  CR02 = 200 = C8h, CR03 = 80h + (262 and 1Fh) = 86h, CR05 bit 7 = bit 5 of 262 = 0, CR04 = 210 = D2h,
+  CR05 bits 4-0 = 242 and 1Fh = 12h.

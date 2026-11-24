@@ -20,18 +20,25 @@ Tests
                    CR00-18, vgamask) and the AH=1Bh state block equal the IBM reference
   vga_palettes     default DAC after each mode set: 256-colour table (13h), CGA (04h-06h, 0Dh, 0Eh),
                    EGA (all others)
+  harness        the result checks of validate, validate_bench and vbeshow (validate_failures,
+                   bench_ext_only, vbeshow_extra) on synthetic transcripts in the tools' output
+                   format, no ROM run: the cases of #365 fail with the checks before 23 November
+                   2026, the others pass
   validate       VALIDATE on every ROM and chip (a stock BIOS, a clean ROM, ours): the ROM checksum
                    line is there and no version line (the identification string is the ROM's own,
                    spec A ROM-8), every check from a public source passes: no FAIL line, with or
-                   without a bit mask, and exit code 0, except the 4F02h clear test on a BIOS that
-                   clears with the graphics engine, which the model does not run
+                   without a bit mask (also a FAIL alone after its detail lines), and exit code 0,
+                   except the 4F02h clear test on a BIOS that clears with the graphics engine, which
+                   the model does not run: only engine commands written during that test excuse it
+                   (ge_sampler), and exit code 1 only when it is the one FAIL of the summary
   vbeshow           VBESHOW 101 runs; with /V the output is the same and VBESHOW.DBG is well formed; the
                    monitor note is in the /H and /? help of VBESHOW and VALIDATE, shown once
                    before the VBESHOW /I list, and VALIDATE and VBESHOW (a mode, /A) print it on
                    stderr with a key prompt, where Esc cancels (/S prints nothing); /R /S runs through
                    every mode of the 4F00h list (up to its 200 entries, also those 4F01h refuses or marks
                    unsupported), its results list has one line per listing of a mode, with a
-                   parsed timing or the reason the mode was skipped, and every measured line (Hz, kHz,
+                   parsed timing or the reason the mode was skipped, and none for a mode the list
+                   does not have, and every measured line (Hz, kHz,
                    lines total) must match the model's frame() for that mode
   vgashow           VGASHOW lists the standard modes 00h-13h and runs them (/A, /R) with measured
                    refresh and line frequency; "VGASHOW 13" prints the result line (mode, resolution,
@@ -57,7 +64,8 @@ Tests
                    the end of memory and the planar 102h pages past 256 KB/plane all PASS, and cleanup
                    still finds the mode 03 baseline with CR31 bit 2 restored; that line may be WARN 01
                    when it lists S3 extension registers only (CR30 and up, SR9 and up) and the list
-                   is not cut ('+more'), a standard register leftover stays an error
+                   is not cut ('+more', also at column one after 24 entries), a standard register
+                   leftover stays an error
   validate_nochip  chipfind on PCI device 8811h (T64-ID-1, VP-ID-1), through VALIDATE's chip ID and MCLK
                    lines: CR2E 10h/11h with CR2F 00h give the Trio32/Trio64 and a judged MCLK; CR2F 55h
                    and CR2E 12h are not classified: chip n/a, the POST MCLK line INFO with the limit
@@ -503,6 +511,98 @@ def skips_counted(text, tool):
     return lines
 
 
+VALIDATE_CLEAR = '4F02 clear / D15 keep memory'
+
+
+def validate_failures(out, tl, ge_in_clear):
+    """The FAIL lines of a VALIDATE run: out its stdout, tl = tagged(out), ge_in_clear the graphics
+    engine commands written while the 4F02h clear test ran (ge_sampler). Every FAIL, with or without
+    a bit mask, is an error, also a result line alone after its detail lines ('FAIL 0002', whose
+    category tagged takes from the line before). One is a model limit, not the BIOS: a BIOS that
+    clears video memory with the graphics engine, which the model counts but does not run
+    (vgaemu.py, ge_cmds), fails the clear test with bit 2; only commands written during that test
+    excuse it, not those of an earlier one. Returns (the other FAIL lines, the excused lines, the
+    FAIL count of the summary by category)."""
+    ge = re.escape(VALIDATE_CLEAR) + r' .*FAIL 0002$'
+    fails = [l.strip() for _, l in tl if re.search(r'(^|  )FAIL( [0-9A-F]+)?$', l.strip())]
+    limit = [l for l in fails if ge_in_clear and re.match(ge, l)]
+    nfail = sum(int(x) for x in re.findall(r'^(?:%s) +PASS \d+  FAIL (\d+)' % '|'.join(CATS), out, re.M))
+    return [l for l in fails if l not in limit], limit, nfail
+
+
+def bench_ext_only(text):
+    """True when VALIDATE's 'Mode 03 after all tests vs baseline' line is WARN 01 and its detail
+    lists only S3 extension registers (the extended CRTC registers CR30 and up, the extended
+    sequencer registers SR9 and up, REG-4) and is not cut. VALIDATE shows at most 24 differences,
+    six per indented line, then '+more' (at column one when the 24 fill four whole lines): the
+    hidden ones may be standard registers, so a cut list is not extensions only."""
+    raw = text.split('\r\n')
+    ext = False
+    for i, l in enumerate(raw):
+        if 'Mode 03 after all tests vs baseline' in l and l.rstrip().endswith('WARN 01'):
+            detail = []                 # the indented detail lines that follow the result line
+            for d in raw[i + 1:]:
+                if not d.startswith('      '):
+                    if d.startswith('+more'):
+                        detail.append(d)
+                    break
+                detail.append(d)
+            regs = re.findall(r'(\w+)=[0-9A-F]+\([0-9A-F]+\)', ' '.join(detail))
+            ext = (bool(regs) and all(re.fullmatch(r'CR[3-9A-F][0-9A-F]|SR(0?9|0?[A-F]|[1-9A-F][0-9A-F])', g)
+                                      for g in regs)
+                   and '+more' not in ' '.join(detail))
+    return ext
+
+
+def vbeshow_extra(res, want):
+    """The modes with a timing or skip line in VBESHOW's /R results (res, its lines) that the 4F00h
+    list (want) does not have: an extra line, a skip line included, is no line the list asked for."""
+    return sorted({mm.group(1) for l in res
+                   for mm in [re.match(r'Mode ([0-9A-F]{4})(  \S+, [\d.]+ Hz|: \S.*, skipped$)', l)]
+                   if mm and int(mm.group(1), 16) not in want})
+
+
+def t_harness(c):
+    """The result checks of validate, validate_bench and vbeshow on synthetic transcripts in the
+    tools' output format (no ROM run). The cases for the gaps of #365 (a FAIL alone after its detail
+    lines, a clear test excused without engine commands in it, a bench list cut at column one, an
+    extra VBESHOW line) pass the checks before 23 November 2026 and fail these; the others make sure
+    a correct transcript still passes."""
+    def clr(tail):
+        return 'VBE  ' + VALIDATE_CLEAR + '          4F03=0101   ' + tail
+    summ = lambda p, f: 'VBE  PASS %d  FAIL %d  INFO 0\r\n' % (p, f)
+    # a numbered FAIL alone after detail lines is a failure
+    out = '\r\n'.join(['VBE  4F01 mode info 0101 ........ ', '      CR31=8D(8C)', '      FAIL 0002',
+                        clr('PASS'), summ(1, 1)])
+    f, lim, n = validate_failures(out, tagged(out, 'synthetic'), 0)
+    check(f == ['FAIL 0002'] and not lim and n == 1, 'status-only FAIL line not found: %s %s %d' % (f, lim, n))
+    # the clear test is excused only by engine commands during that test
+    out = '\r\n'.join([clr('FAIL 0002'), summ(0, 1)])
+    f, lim, n = validate_failures(out, tagged(out, 'synthetic'), 0)
+    check(f and not lim, 'clear FAIL excused without engine commands in the test')
+    f, lim, n = validate_failures(out, tagged(out, 'synthetic'), 3)
+    check(not f and len(lim) == 1 and n == 1, 'clear FAIL with engine commands not the model limit')
+    # an excused clear test and a second FAIL: the second stays a failure
+    out = '\r\n'.join([clr('FAIL 0002'), 'VBE  4F05 bank set/get + WinFuncPtr        FAIL 0001', summ(0, 2)])
+    f, lim, n = validate_failures(out, tagged(out, 'synthetic'), 3)
+    check(len(f) == 1 and len(lim) == 1 and n == 2, 'a second FAIL beside the model limit not found')
+    # bench: 24 extension registers then '+more' at column one is a cut list
+    head = 'S3   Mode 03 after all tests vs baseline ........ WARN 01'
+    row = '      ' + ' '.join('CR%02X=00(01)' % (0x40 + k) for k in range(6)) + ' '
+    full = '\r\n'.join([head] + [row] * 4 + ['+more', 'S3   Cleanup: VRAM zeroed ........ PASS', ''])
+    check(not bench_ext_only(full), 'bench: a list cut at column one taken as extensions only')
+    short = '\r\n'.join([head, row, 'S3   Cleanup: VRAM zeroed ........ PASS', ''])
+    check(bench_ext_only(short), 'bench: six extension registers not taken as extensions only')
+    std = '\r\n'.join([head, '      CR40=00(01) GR05=00(10) ', 'S3   Cleanup: VRAM zeroed ........ PASS', ''])
+    check(not bench_ext_only(std), 'bench: a standard register taken as an extension')
+    # VBESHOW: a skip line for a mode the 4F00h list does not have
+    res = ['Mode 0101  640x480x8, 60.0 Hz   31.5 kHz  525 lines total',
+           'Mode 0103: 800x600x8, skipped', 'Mode 0105: 1024x768x8, skipped']
+    check(vbeshow_extra(res, [0x101, 0x103]) == ['0105'], 'VBESHOW: an extra skip line not found')
+    check(vbeshow_extra(res[:2], [0x101, 0x103]) == [], 'VBESHOW: a listed mode taken as extra')
+    return 'synthetic transcripts: VALIDATE 4, bench 3, VBESHOW 2'
+
+
 def t_validate(c):
     """VALIDATE, the merged clean tool (from the split of S3TEST/S3COMPAT), on every ROM and chip (a
     stock BIOS, a clean ROM, ours): the ROM checksum line is there, every check from a public source
@@ -510,6 +610,8 @@ def t_validate(c):
     ROM-8: the identification string is the ROM's own choice)."""
     com = c.tool('VALIDATE.COM')
     m = c.machine()
+    clear = VALIDATE_CLEAR
+    ge_at = ge_sampler(m)
     r = m.run_com(com, '/S', max_insn=6_000_000_000)
     c.save('VALIDATE', r)
     check(r.exit and r.exit[0] == 'exit', 'VALIDATE did not end: %s' % (r.exit,))
@@ -518,15 +620,13 @@ def t_validate(c):
     tl = tagged(out, 'VALIDATE')
     # every FAIL, with or without a bit mask, is an error, and so is exit code 1 (the filter
     # below once matched only a bare 'FAIL', so 'FAIL 0080' and the other masked FAILs passed)
-    # a model limit, not the BIOS: a BIOS that clears video memory with the graphics engine, which
-    # the model counts but does not run (vgaemu.py, ge_cmds), fails the 4F02h clear test here
-    ge = r'4F02 clear / D15 keep memory .*FAIL 0002$'
-    fails = [l.strip() for _, l in tl if re.search(r'  FAIL( [0-9A-F]+)?$', l.rstrip())]
-    limit = [l for l in fails if m.ge_cmds and re.match(ge, l)]
-    fails = [l for l in fails if l not in limit]
+    # a model limit: see validate_failures
+    fails, limit, nfail = validate_failures(out, tl, ge_at(clear))
     check(not fails, '%d checks FAIL:\n    ' % len(fails) + '\n    '.join(fails))
-    check(r.exit == ('exit', 0) or (limit and r.exit == ('exit', 1)),
-          'VALIDATE ended with %s, not exit code 0' % (r.exit,))
+    # exit code 1 only for that one line: the summary then counts exactly one FAIL
+    check(r.exit == ('exit', 0) or (len(limit) == 1 and nfail == 1 and r.exit == ('exit', 1)),
+          'VALIDATE ended with %s, not exit code 0 (%d FAIL in the summary, %d a model limit)'
+          % (r.exit, nfail, len(limit)))
     skips = skips_counted(out, 'VALIDATE')
     cks = [l for cat, l in tl if cat == 'ROM' and 'checksum' in l.lower()]
     check(len(cks) == 1, 'VALIDATE: no ROM checksum line: %s' % cks)
@@ -545,7 +645,7 @@ def t_validate(c):
     check(len(after) >= 20, 'VALIDATE pass 2: only %d lines name the VESA mode set before' % len(after))
     unset = sorted({a for a in after if int(a, 16) & 0x1FF not in want})
     check(not unset, 'VALIDATE pass 2: modes 4F01h does not offer: %s' % unset)
-    return '%d results, %d SKIP%s' % (len(results), len(skips), ', 1 model limit' if limit else '')
+    return '%d results, %d SKIP%s, %d engine commands in the clear test of %d' % (len(results), len(skips), ', 1 model limit' if limit else '', ge_at(clear), m.ge_cmds)
 
 
 
@@ -590,6 +690,10 @@ def t_vbeshow(c):
         if len(hit) != want.count(v):
             nores.append('%04X x%d' % (v, len(hit)))
     check(not nores, 'VBESHOW /R results: modes without exactly one timing or reason line: %s' % nores)
+    # and no timing or reason line for a mode the 4F00h list does not have: an extra line, a skip
+    # line included, is no line the list asked for
+    extra = vbeshow_extra(res, want)
+    check(not extra, 'VBESHOW /R results: lines for modes the 4F00h list does not have: %s' % extra)
     # every measured line of the /R run must match the model's frame() (the same rules as VALIDATE's
     # predict) for the mode set again here: the tool measures what the hardware does, on any ROM -
     # the rates against VESA DMT are VALIDATE's and S3ROM's checks. Hz and kHz within 1, a project
@@ -1010,21 +1114,7 @@ def t_validate_bench(c):
     # sets) is VALIDATE's WARN 01, not a BIOS error by a public rule: IBM's mode set defines the
     # standard registers, not the extensions. A difference in a standard register stays an error.
     # The Trio64 model leaves SR15 changed here; before 22 November 2026 only CR30 and up counted
-    raw = text.split('\r\n')
-    ext03 = False                       # the mode 03 WARN 01 lists S3 extended CRTC registers only
-    for i, l in enumerate(raw):
-        if 'Mode 03 after all tests vs baseline' in l and l.rstrip().endswith('WARN 01'):
-            detail = []                 # the indented detail lines that follow the result line
-            for d in raw[i + 1:]:
-                if not d.startswith('      '):
-                    break
-                detail.append(d)
-            regs = re.findall(r'(\w+)=[0-9A-F]+\([0-9A-F]+\)', ' '.join(detail))
-            # VALIDATE shows at most 24 differences, then '+more': the hidden ones may be standard
-            # registers, so a cut list is not extensions only
-            ext03 = (bool(regs) and all(re.fullmatch(r'CR[3-9A-F][0-9A-F]|SR(0?9|0?[A-F]|[1-9A-F][0-9A-F])', g)
-                                        for g in regs)
-                     and '+more' not in ' '.join(detail))
+    ext03 = bench_ext_only(text)
     bad = [l.strip() for l in got if not l.rstrip().endswith('PASS')
            and not (ext03 and l.startswith('Mode 03 after all tests'))]
     check(not bad, '%d bench lines not PASS:\n    ' % len(bad) + '\n    '.join(bad))
@@ -1803,6 +1893,28 @@ def vesa_listed(m, limit):
     return out
 
 
+def ge_sampler(m):
+    """Records the graphics engine commands of machine m (after POST, before run_com) per test of a
+    DOS tool: at every INT 10h call, the count so far (m.ge_cmds) and the line the tool is writing.
+    Calls made while no program runs are not recorded. Returns at(name): the commands written from the first call made while the line names that test
+    (name after the 5-column category) to the first call made after it (or the end of the run), 0
+    when no call was made in that test."""
+    samples = []
+    def rec(m, regs):
+        if m.com is None:               # a call the test makes after the program ended
+            return
+        samples.append((bytes(m.com.stdout.rsplit(b'\r\n', 1)[-1][5:]), m.ge_cmds))
+    vbe_fixture(m, rec)
+    def at(name):
+        key = name.encode('latin1')
+        i = next((k for k, (l, _) in enumerate(samples) if l.startswith(key)), None)
+        if i is None:
+            return 0
+        j = next((k for k in range(i, len(samples)) if not samples[k][0].startswith(key)), None)
+        return (samples[j][1] if j is not None else m.ge_cmds) - samples[i][1]
+    return at
+
+
 def vbe_fixture(m, fn):
     """A test fixture on the INT 10h entry of machine m (after POST): fn(m, regs) sees each call
     (regs: 'ax', 'bx', 'cx', 'es', 'di') and returns None to let the BIOS run it, or a dict of
@@ -2285,7 +2397,7 @@ def t_sr8_lock(c):
 
 TESTS = [('post', t_post), ('vga_registers', t_vga_registers),
          ('vga_palettes', t_vga_palettes),
-         ('validate', t_validate), ('vbeshow', t_vbeshow), ('vgashow', t_vgashow), ('validate_vga', t_validate_vga), ('validate_dac_retry', t_validate_dac_retry), ('validate_vbe', t_validate_vbe), ('validate_bench', t_validate_bench), ('validate_nochip', t_validate_nochip), ('validate_pass2', t_validate_pass2),
+         ('harness', t_harness), ('validate', t_validate), ('vbeshow', t_vbeshow), ('vgashow', t_vgashow), ('validate_vga', t_validate_vga), ('validate_dac_retry', t_validate_dac_retry), ('validate_vbe', t_validate_vbe), ('validate_bench', t_validate_bench), ('validate_nochip', t_validate_nochip), ('validate_pass2', t_validate_pass2),
          ('vgalog', t_vgalog), ('vgalog_mem', t_vgalog_mem), ('vgalog_xl', t_vgalog_xl), ('vgalog_trace', t_vgalog_trace), ('vgalog_win', t_vgalog_win), ('vgalog_post', t_vgalog_post),
          ('vgaregs', t_vgaregs), ('dacdump', t_dacdump), ('dos_exe', t_dos_exe), ('vgatest', t_vgatest), ('mono', t_mono), ('sense', t_sense), ('display_switch', t_display_switch),
          ('775_writes', t_v2_writes), ('engine_init', t_engine_init),
@@ -2318,6 +2430,7 @@ EXPECTED_FAIL = {'sense': 'milestone 5 (spec-d SENSE-1..8): no current ROM sense
 TAGS = {
     'post': 'rom emu cleanroom clean',
     'vga_registers': 'mda cga ega vga emu cleanroom clean', 'vga_palettes': 'cga ega vga emu cleanroom clean',
+    'harness': 'tools emu cleanroom clean',
     'validate': 'rom cga ega vga vbe s3 card vram cleanroom clean', 'vbeshow': 'vbe tools card vram cleanroom clean', 'vgashow': 'mda cga ega vga tools card cleanroom clean',
     'validate_vga': 'cga ega vga card cleanroom clean', 'validate_dac_retry': 'vga card cleanroom clean', 'validate_vbe': 'vbe s3 card vram cleanroom clean',
     'validate_bench': 'vbe s3 tools card vram cleanroom clean',

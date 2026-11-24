@@ -1,5 +1,5 @@
 ; pll.inc - legal MCLK PLL pairs from the floor pair upward (src/tools/common/, shared by the tools
-; and the emulator tests moved it out of src/tools/mclk/).
+; and the emulator tests; it was in src/tools/mclk/ before).
 ; Built by the integer formula the tools use (VALIDATE pllcalc):
 ;   f_kHz = (14318 * (M+2) / (N+2)) >> R
 ; VCO in 135000..270000 kHz, M 1-127, N 1-31, R 0-3, SR10 bit 7 clear.

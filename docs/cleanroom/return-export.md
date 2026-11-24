@@ -45,7 +45,7 @@ it. *must* is binding; *should* is the default unless the clean side records why
 | RX-8 | `logs/card/<run>/` holds the files of each card run as the DOS tools wrote them (for example VALIDATE.LOG, VBESHOW.LOG, VGASHOW.LOG, the .DBG files, VGAREGS.TXT, the VGALOG*.BIN files, as RUNTESTS.BAT leaves them). Each run folder has a `RUN.txt`: the date, the card, the monitor, the ROM image's SHA-256 and the command run. A run folder whose ROM SHA-256 differs from the image in `rom/` is refused. The files may come from the test machine packed by the clean-room distribution's `src/tools/zip/ZIP.EXE` (Info-ZIP zip 2.32 for DOS); `CARDLOGS` then names the unpacked folder, and the archive itself is not exported | must |
 | RX-9 | `logs/emu/` holds the output of `make check ROM=<image>` run by the command on that image: the summary line of every test, and the tool output and debug logs in the folder the tests write | must |
 | RX-10 | `questions/` holds the questions file (format below), when given | must |
-| RX-11 | `MANIFEST.txt` lists every file of the export with its size and SHA-256, the clean commit, whether the tree was unmodified, and the time the export was made (UTC) | must |
+| RX-11 | `MANIFEST.txt` lists every other file of the export (all but itself) with its size and SHA-256, the clean commit, whether the tree was unmodified, and the time the export was made (UTC) | must |
 | RX-12 | Nothing else: no source file of the clean ROM (assembly, includes, scripts that generate code or tables), no listing, map or symbol file, no specification drafts, no notes of the clean side's design. The export carries outputs and questions only | must |
 | RX-13 | The clean side keeps every exported state: the commit is tagged `return-export-<date>-<n>` in the clean repository, so that a question or a finding about the export can be traced to its source by the clean side, without the source leaving it | should |
 
@@ -55,7 +55,7 @@ it. *must* is binding; *should* is the default unless the clean side records why
 | --- | --- | --- |
 | RX-14 | Allowed files only: every file in the export is under `rom/`, `logs/`, `questions/` or is `MANIFEST.txt`, and has an extension of an allowed kind (the ROM image, .txt, .log, .dbg, .bin from VGALOG, .md for the questions). An assembly, include or script file anywhere in the export fails the check | must |
 | RX-15 | The ROM in `rom/` is identical to a fresh build of the named commit (RX-6) | must |
-| RX-16 | No source text: no line of the clean ROM's source files occurs in any exported text file. The check compares every exported text line of 20 or more characters, as a whole line, with every line of the source files, both with their spaces trimmed; a match fails. A tool's output line that quotes a value the ROM returns (an identification string, for example) is not a source line and passes | must |
+| RX-16 | No source text: no line of the clean ROM's source files occurs in any exported text file. The check compares every exported text line of 20 or more characters, as a whole line, with every line of the source files, both with their spaces trimmed; a match fails. A tool's output line that quotes a value the ROM returns (an identification string, for example) is not a source line and passes. The check finds whole copied lines only: a shorter, edited or binary copy is not found by it, and RX-12 forbids it all the same | must |
 | RX-17 | No personal or machine data: no absolute path of the machine that made the export (a home directory, a user name, a host name) in an exported text file; the command replaces the repository's own path with `<repo>` in the emulator logs and fails on any other absolute path | must |
 | RX-18 | The questions file has the format below; a question that contains code (an instruction sequence, a code block) fails the check | must |
 
@@ -87,7 +87,7 @@ does not.
 The clean side tests its implementation with these cases, each on a small fixture repository:
 
 1. A committed tree, a ROM built from it, no card logs, no questions: exit code 0, a manifest
-   with every file and its SHA-256 (RX-1 to RX-11).
+   with every other file and its SHA-256 (RX-1 to RX-11).
 2. A modified tracked file: exit code 2 without `ALLOW_MODIFIED=1`; with it, the manifest says
    it is a trial export (RX-2).
 3. A ROM image that differs in one byte from the fresh build: exit code 1 (RX-15).
