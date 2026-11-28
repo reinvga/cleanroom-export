@@ -85,11 +85,15 @@ a written brief:
   third-party disassembly. Identification facts taken from S3's driver files stay on the dirty side.
 - **Primary extracts.** The pages of public sources that rules rest on are extracted into
   [`primary-extracts/`](primary-extracts/), so that a citation can be checked without the whole document.
-- **Milestone contracts.** Milestone 1 uses the host POST text contract from public sources. The dirty side recorded caller activity for milestones 2-4 on a card on 2 and 20 November. The reviewed contract gives the calls, counting limits and acceptance criteria. The run files stay on the dirty side.
+- **Milestone contracts.** Milestone 1 uses the host POST text contract from public sources. The dirty side recorded caller activity for milestones 2-4 on a card on 2 and 20 November. The reviewed contract gives the calls, counting limits and acceptance criteria. The run files stay on the dirty side. For milestones 6 to 10 the clean side records the calls itself, in 86Box with the clean ROM (owner decision 86BOX-CONTRACT, 24 November 2026; [clean-room.md](../clean-room.md) "Group B").
 - **Scope.** What has crossed covers milestones 1 to 4: the card posts with legible text; MS-DOS 6.22
   with EDIT, DIR, MORE and the CTMOUSE mouse driver; Superscape 3D Bench 1.0c; Chris's 3D Benchmark,
-  which uses VESA mode 101h. The rules for milestones 5 and 6 (the monitor sense, FreeDOS) are
-  written but not reviewed, and have not crossed.
+  which uses VESA mode 101h. Milestone 5 (the monitor sense) is dropped (24 November 2026). The
+  rules for milestone 6 (FreeDOS 1.4) are written but not reviewed, and have not crossed. Milestone 7
+  (DDC through VBE 4F15h, judged on the Trio64V2/DX, with the same ROM running on the Trio64,
+  Trio64V+ and Trio64V2/DX), milestone 8 (DOS games under MS-DOS 6.22), milestone 9 (Windows 98 SE
+  in safe mode) and milestone 10 (Windows 98 SE at 800x600 in 256 colours with its S3 driver) have
+  pass conditions in [clean-room.md](../clean-room.md) "Scope"; their rules are still to be written.
 
 ## Open-source BIOSes and emulators
 

@@ -3048,6 +3048,8 @@ bios_tests:
 ;                         glyph): in plane 2, 20h and recalculated: BDA 485h = 8, 484h = 49, CR09 = 7,
 ;                         40h AX=1103h: SR03 = the block specifier BL (05h, then 00h)
 ;   AH=12h BL=20h         WARN 1 INT 05h (cleared first) does not point into the video BIOS segment
+;                         (the segment of the INT 10h vector as VALIDATE found it, also with /V,
+;                         whose INT 10h hook would otherwise be compared, #381)
 
 bios_gaps:
         mov ax,4
@@ -3242,8 +3244,11 @@ bios_gaps:
         mov ah,0x12
         mov bl,0x20
         int 0x10
-        mov ax,[es:0x16]
-        cmp ax,[es:0x42]                ; the video BIOS segment (INT 10h)
+        mov ax,[es:0x42]                ; the video BIOS segment: the INT 10h vector, or with /V
+        cmp byte [cs:vhooked],1         ; the one before VALIDATE hooked it (0000:0042h is then
+        jne .vs                         ; VALIDATE's own segment, #381)
+        mov ax,[cs:vold10+2]
+.vs:    cmp ax,[es:0x16]
         jne .r1
         cmp word [es:0x14],0
         jne .r2

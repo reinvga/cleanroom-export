@@ -46,8 +46,8 @@ or contrast examples and do not clear those rows.
 
 The other 57 rule IDs of the file, the whole OEM / Vision864 / Vision968 sections among them, are
 cut (CH-8) or outside milestones 1-4 and do not cross. T64-SENSE-1 (added 13 November 2026 for milestone 5,
-`spec-d-sense.md`) is not among the cleared 29; it crosses only when the
-milestone-5 review clears it. The ID-INF owner decision additionally cuts
+`spec-d-sense.md`) is not among the cleared 29, and since milestone 5 is dropped (M5-DROP,
+24 November 2026) it does not cross. The ID-INF owner decision additionally cuts
 the driver-INF identification material (T64-ID-2, AV-ID-1, T3D-ID-1, T3D2X-ID-1 and the
 INF parts of VP-ID-1/V2-ID-1), agreeing with CH-2.
 
@@ -545,12 +545,15 @@ files: src/tools/validate/validate.asm
   B-1, B-3 and B-4 are notes under LR-1.
 - [spec-c-vbe.md](spec-c-vbe.md): everything at and after "Later milestones", the later-milestone IDs,
   open questions 1, 2, 4, 6, 8 and 10 to 15. The C-10 dependency hold is settled under LR-1.
-- spec-d-sense.md — new 13 November 2026 (part D, milestone 5), not reviewed; milestone 5 opened 13 November 2026, and nothing here crosses until the milestone-5 review clears it.
+- spec-d-sense.md - new 13 November 2026 (part D, milestone 5), not reviewed. Milestone 5 is dropped (owner decision 24 November 2026, M5-DROP), so nothing in it crosses: the clean ROM performs no monitor sense (part A POST-42).
 - [bios-rules.md](../bios-rules.md): nothing held; every rule ID is cleared (above). The returns R1,
   R2 and R3 are notes under LR-1.
-- freedos-1.4.md - milestone 6 opened 13 November 2026; still not reviewed, and nothing
-  here crosses until the milestone-6 review clears it.
+- freedos-1.4.md - milestone 6 opened 13 November 2026, in the clean side's milestone set since
+  24 November 2026; its first review is pending (delta-review-brief-2026-11-24-milestones.md), and
+  nothing here crosses until that review clears it. Its measurements of our ROMs moved to a
+  dirty-side file the same day.
 - Decision 15 November 2026 (#200): the first milestone set for the clean side is **1-4**; milestone 5 and milestone 6 are deferred, so spec-d-sense.md and the FreeDOS docs above stay uncrossed, and their remaining card items are tracked in #293.
+- Decision 24 November 2026 (M5-DROP, M6-PASS, M7-DDC, M8-GAMES, M9-SAFE, M10-S3DRV): the clean side's milestones are **1-4 and 6-10**; milestone 5 is dropped. The pass conditions of milestones 6 to 10 are in [clean-room.md](../clean-room.md) "Scope" and cross with that file once a delta review clears its changed lines; the clean side records the calls of milestones 6 to 10 itself, in 86Box with the clean ROM (86BOX-CONTRACT), and the rules the dirty side writes for them cross after their own review.
 - Our font files, their build script and the asset manifest (src/roms/fonts/,
   asset-manifest.md) do not cross, and no legal/release clearance is granted.
   The clean side gets Gil's collection from its public origin itself (owner decision 18 November

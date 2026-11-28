@@ -13,10 +13,6 @@ What is emulated
     (3DAh), PIT channels 0 and 2, port 61h, PCI configuration mechanism 1 and the PCI BIOS
     (INT 1Ah B101h-B10Dh) with the card's configuration header (BAR0 = E0000000 as on the real card;
     the Trio64 keeps BAR0 in CR59/CR5A).
-  - The monitor's SENSE line when Machine.monitor is set ('colour', 'mono' or 'none', monitor.py):
-    a read of 3C2h returns bit 4 computed from DAC palette register 0 and the display's load
-    (docs/cleanroom/spec-d-sense.md SENSE-1..3) and bits 3-2 as the clock select of the written MISC;
-    with Machine.monitor = None (the default) 3C2h reads the constant 0x10.
   - One virtual clock in PIT counts (1.193182 MHz) for everything that measures time: it advances
     with every port access and every read of the BIOS tick. The PIT channels count from it, the tick
     at 0040:006C counts channel 0 periods, and the vertical retrace bit of 3DAh follows the frame period that
@@ -58,7 +54,8 @@ statement about the model, not about a card)
     the fixture's strapping, Machine.vram).
   - A port the model does not decode reads FFh (FFFFh for a word), and so do the mono or colour CRTC
     ports that the MISC I/O select bit leaves undecoded; writes to them are dropped.
-  - 3C2h reads 10h when no monitor is modelled (Machine.monitor = None).
+  - 3C2h reads the constant 10h: no display is modelled on the SENSE line (the monitor model of
+    milestone 5 was removed with M5-DROP, milestone 5 dropped, 25 November 2026).
   - A port read advances the virtual clock by 3 PIT counts (about one ISA I/O cycle) and a port
     write by 2; a read of 3DAh/3BAh adds 22 and a read of the BIOS tick 40, so that polling loops
     end quickly. No timing claim rests on these counts.
@@ -69,10 +66,14 @@ What is not emulated (results that depend on it are meaningless here)
     tests through the LFB fail. Video memory itself is modelled (below).
   - The graphics engine (ports 82E8h-BEE8h): commands written to 9AE8h are counted (ge_cmds), not
     executed. A memory clear issued through the graphics engine leaves video memory unchanged here.
-  - Real timing: CPU speed and bus waits. Durations come from the virtual clock. The monitor is
-    modelled only on its SENSE line (Machine.monitor, monitor.py: 3C2h bit 4 computed from DAC
-    palette register 0 and the display's load; None, the default, reads the constant 0x10 as before);
-    its DDC lines are not modelled.
+    A read of 9AE8h (GP_STAT) returns GP_STAT_IDLE = 0400h on every chip model, whatever CR40 bit 0
+    holds (the model does not gate the engine ports on it, for writes either): bit 10 AE = 1 (all FIFO
+    slots empty), bit 9 HDW BSY = 0 (not busy), FIFO status bits 15-11 and 7-0 = 0 (every slot
+    free), the state of an engine that has finished every command (Trio32/Trio64 data book and
+    Aurora64V+ data book, Graphics Processor Status Register, 9AE8h read; #382). The byte at 9AE8h
+    reads 00h, the byte at 9AE9h 04h.
+  - Real timing: CPU speed and bus waits. Durations come from the virtual clock.
+  - The monitor: neither its SENSE line (3C2h bit 4) nor its DDC lines.
   - Equipment-dependent BIOS state (AH=1Bh +26h alternate display, +2Dh flags).
 
 Usage (see tests.py for complete examples)
@@ -95,8 +96,6 @@ except ImportError:
 from unicorn import Uc, UcError, UC_ARCH_X86, UC_MODE_16, UC_HOOK_INTR, UC_HOOK_INSN, UC_HOOK_MEM_READ, \
     UC_HOOK_MEM_WRITE, UC_HOOK_MEM_WRITE_PROT, UC_HOOK_BLOCK, UC_HOOK_CODE, UC_PROT_READ, UC_PROT_EXEC
 from unicorn.x86_const import *
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # monitor.py when run standalone
-from monitor import Monitor  # noqa: E402
 
 REGNAMES = ['MISC', 'FEAT', 'SR0', 'SR1', 'SR2', 'SR3', 'SR4'] + ['CR%02X' % i for i in range(25)] + \
            ['AR%02X' % i for i in range(21)] + ['GR%02X' % i for i in range(9)]
@@ -104,6 +103,10 @@ REGNAMES = ['MISC', 'FEAT', 'SR0', 'SR1', 'SR2', 'SR3', 'SR4'] + ['CR%02X' % i f
 # PCI configuration header of the card as read on the real hardware (VBESHOW /V log): 5333:8901,
 # command 0003, class 030000, IRQ 10. BAR0 (E0000000 on the card) is read from CR59/CR5A, which the
 # Trio64 uses as the BAR.
+# 9AE8h read (GP_STAT) of an idle engine with an empty FIFO: AE (bit 10) = 1, HDW BSY (bit 9) = 0,
+# FIFO status (bits 15-11, 7-0) = 0 (Trio32/Trio64 and Aurora64V+ data books, GP_STAT; #382)
+GP_STAT_IDLE = 0x0400
+
 PCI_CONFIG = {0x00: 0x89015333, 0x04: 0x02000003, 0x08: 0x03000006,
               0x2C: 0x89015333, 0x3C: 0x0000010A}
 
@@ -241,9 +244,6 @@ class Machine:
                                                 # clears it, a PCI read of 2Ch returns the ROM bytes
                                                 # C000:0040-0043 itself (V2-PCI-1)
         self.dac = [[0, 0, 0] for _ in range(256)]
-        # the display attached to the card: None (3C2h reads the constant 0x10) or a Monitor of
-        # Machine.monitor's kind (monitor.py); set Machine.monitor before creating the Machine
-        self.mon = Monitor(Machine.monitor) if Machine.monitor else None
         # Fault injection for the tests of VALIDATE's DAC retry (t_validate_dac_retry): None, or a dict
         # op 'r' (a 3C9h read returns value ^ xor) or 'w' (a 3C9h write is dropped, the entry keeps its
         # old component), entry, comp (0-2), value (the value read or written that triggers it) and
@@ -405,9 +405,7 @@ class Machine:
         if port == 0x3CC: return r['misc']
         if port == 0x3CA: return r['feat']
         if port == 0x3C2:
-            if self.mon is None:
-                return 0x10
-            return (r['misc'] & 0x0C) | (self.mon.sense_bit4(self.dac[0]) << 4)
+            return 0x10
         if port in (0x3DA, 0x3BA):
             self.t += 22                                # polling loops: keep the run time short
             r['aff'] = 0
@@ -450,6 +448,9 @@ class Machine:
             else:
                 cfg = self._pci_cfg(reg)
             v = cfg >> (8 * (port - 0xCFC))
+            return v & {1: 0xFF, 2: 0xFFFF, 4: 0xFFFFFFFF}[size]
+        if port in (0x9AE8, 0x9AE9):                    # GP_STAT: the engine is idle, its FIFO empty (#382)
+            v = GP_STAT_IDLE >> (8 * (port - 0x9AE8))
             return v & {1: 0xFF, 2: 0xFFFF, 4: 0xFFFFFFFF}[size]
         return 0xFF if size == 1 else 0xFFFF
 
@@ -1269,9 +1270,6 @@ class Machine:
     vram = 2                                            # MB the CR36 bits 7-5 report: 1, 2 (the card) or 4
     chip = 'v2'                                         # CHIPS key: v2 (the card), vplus, uvplus, trio64, trio32
     cr2f = None                                         # CR2F when it is not the PCI revision (CHIP_CR2F)
-    monitor = None                                      # None: 3C2h reads the constant 0x10; else a monitor kind
-                                                        # of monitor.KINDS ('colour', 'mono', 'none'): 3C2h bit 4
-                                                        # follows DAC palette register 0 (monitor.py)
 
     def _noop_hook(self, entry):
         def hit(uc, addr, size, ud):

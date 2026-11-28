@@ -222,8 +222,12 @@ how the decision was reached (`docs/clean-room-archive.md`, "Scope, base and lic
   only, as before. The MIT licence file is `LICENSE.md`; the asset manifest is
   `docs/cleanroom/asset-manifest.md`.
 - **Distribution:** no workflow uploads patched ROM images. Vendor ROM images stay on the dirty side.
-- **Scope: six milestones, then a DDC idea** (the
-  first four decided in #145, answering the review's F5; the monitor sense inserted as milestone 5; the DDC milestone 7 added in #117; milestones 1-6 opened). All are judged on the DSP-3364P,
+- **Scope: milestones 1-4 and 6-10; milestone 5 is dropped** (the
+  first four decided in #145, answering the review's F5; the monitor sense inserted as milestone 5 and dropped on
+  24 November 2026; the DDC milestone 7 added in #117 as an idea and opened on 24 November 2026 together with
+  milestones 8, 9 and 10; the decisions of that day are M5-DROP, M6-PASS, M7-DDC, M8-GAMES, M9-SAFE
+  and M10-S3DRV in
+  `docs/cleanroom/decisions-milestones-1-4.md`). All but milestone 7 are judged on the DSP-3364P,
   in a host from an Intel Pentium 75 to an AMD K6-400 (the project's target machines, recorded
   8 November 2026; performance reasoning for the ROMs assumes that range, not the 80486 of the
   README's VIDSPEED run), in order:
@@ -243,35 +247,123 @@ how the decision was reached (`docs/clean-room-archive.md`, "Scope, base and lic
      significant graphical glitches.
   4. **Milestone 4: Chris's 3D Benchmark.** Under MS-DOS, the benchmark loads and runs without
      significant graphical glitches in both its 320x200 mode and its 640x480 VESA mode.
-  5. **Milestone 5: the monitor sense.** POST detects the display (colour, monochrome or none)
-     through the data book's SENSE mechanism (T32/64 8.4, STATUS_0 bit 4) and behaves accordingly;
-     monochrome output becomes supported. Decided: until this milestone the clean ROM
-     performs no sense and always behaves as on a colour monitor
-     (`docs/cleanroom/decisions-milestones-1-4.md` M-SENSE, part A POST-42).
-     The S3 sense procedure is extracted at
-     [`docs/cleanroom/primary-extracts/vision964-sense-input-utilization.md`](cleanroom/primary-extracts/vision964-sense-input-utilization.md),
-     the IBM power-on and monochrome-state contract at
-     [`docs/cleanroom/primary-extracts/ibm-bios-power-on-mode-and-mono-state.md`](cleanroom/primary-extracts/ibm-bios-power-on-mode-and-mono-state.md);
-     the DAC drive values and the no-display behaviour are decided (M5-DAC, M5-NODISP)
-     and specified for this milestone in
-     `docs/cleanroom/spec-d-sense.md` (part D, drafted 13 November 2026, not
-     yet reviewed; chip rule T64-SENSE-1). The emulator checks the SENSE rows through its monitor model
-     (`src/emu/monitor.py`, `Machine.monitor`, test `t_sense`; PR #276).
-  6. **Milestone 6: FreeDOS** (opened 13 November 2026). FreeDOS 1.4 boots on the card;
-     acceptance (decision M6-BOOT): legible text during boot, a legible command
-     prompt, legible text from both TYPE and EDIT, and in EDIT text can be modified without
-     corruption of the displayed text.
-     (`docs/cleanroom/freedos-1.4.md` lists what FreeDOS 1.4 asks of the video BIOS.)
-     VESA text modes are outside this milestone. FreeDOS defects unrelated to the video BIOS do not add requirements to the clean ROM (M6-NOTOURS).
-  7. **Milestone 7 (idea): DDC (VBE 4F15h) with interrupts enabled between hardware accesses.** Preserve BIOS timekeeping and serial input while reading a monitor's EDID. This proposal is outside the reviewed milestones.
+  5. **Milestone 5 (the monitor sense): dropped** (owner decision 24 November 2026, M5-DROP). The
+     clean ROM performs no monitor sense and does not support monochrome output: POST always behaves
+     as on a colour monitor (part A POST-42, decision M-SENSE). The number stays unused, so that
+     the later milestones keep theirs. Part D (`docs/cleanroom/spec-d-sense.md`) is kept on the dirty side as
+     a record and does not cross.
+  6. **Milestone 6: FreeDOS 1.4** (opened 13 November 2026; the pass condition made exact on
+     24 November 2026, M6-PASS). FreeDOS 1.4 is installed in English with the installer's defaults, and
+     `FDCONFIG.SYS` and `FDAUTO.BAT` stay as the installer writes them (they load the CTMOUSE mouse
+     driver). After a cold boot with the boot menu's default entry, the milestone passes when all of
+     these hold:
+     - every line of text written during the boot (the system BIOS's POST text, the boot menu, the
+       kernel and the programs `FDAUTO.BAT` runs) is legible, as milestone 1 defines legible;
+     - the command prompt is legible, and typed text appears at the cursor;
+     - `TYPE` of a text file of about three screens scrolls it legibly to its end, and the last
+       screen shows the file's last lines;
+     - FreeDOS EDIT loads that file; a line is changed, a line inserted and a line deleted, and after
+       each change the screen shows exactly the file's text (no character changed, missing, doubled
+       or out of place); the file is saved, EDIT is left to a legible prompt, and `TYPE` shows the
+       saved changes;
+     - in EDIT the mouse cursor moves with the mouse, text is selected with the mouse, copied and
+       pasted through the Edit menu, and the screen shows exactly the file's text afterwards;
+     - nothing hangs, reboots or shows an error message caused by the video BIOS.
+
+     The milestone passes only when the run passes on two hosts, one at each end of the target
+     range: a Pentium 75 class machine and the K6-400. The evidence is a dated checklist per host
+     (the card, the ROM and its version, the host, the FreeDOS 1.4 build, and each check above marked
+     passed or failed) and the VGALOG recording of the same boot. Only the text mode the boot leaves
+     (03h, 80x25) is needed; the VESA text modes are outside this milestone. FreeDOS defects unrelated
+     to the video BIOS do not add requirements to the clean ROM (M6-NOTOURS). What FreeDOS 1.4 asks of
+     the video BIOS is in `docs/cleanroom/freedos-1.4.md`.
+  7. **Milestone 7: DDC (VBE 4F15h) with interrupts enabled between hardware accesses** (an idea from
+     #117, opened 24 November 2026, M7-DDC). Reading a monitor's EDID must not stop BIOS timekeeping
+     or lose serial input. The Trio64 has no DDC pins (the data book leaves the wiring to the board,
+     and the project's Trio64 boards have none), while the Trio64V2/DX (86C775) has its own, so this
+     milestone's DDC is judged on the Trio64V2/DX card, the Gainward GW503A with 2 MB. Milestone 7
+     therefore depends on one clean ROM running on three chips: the 86C764X (Trio64, the DSP-3364P),
+     the 86C765 (Trio64V+, one of the project's two V+ cards, the STB Powergraph 64 or the Hercules
+     Terminator 64) and the 86C775 (Trio64V2/DX, the GW503A). On each of the three cards the card
+     posts, MS-DOS 6.22 boots to a legible prompt (milestones 1 and 2's boot), and 4F15h returns
+     without hanging and without disturbing the display; the Trio64V+ and Trio64V2 chip rules the ROM
+     needs are reviewed for this milestone. Only DDC2B is required (DDC1 is not). Under MS-DOS 6.22 on
+     one host of the target range, with a DDC2B monitor on the GW503A (the bench's Dell 2001FP), the
+     milestone passes when, besides the three cards' boots, all of these hold:
+     - 4F15h BL=00h returns AX=004Fh and reports DDC2 support;
+     - 4F15h BL=01h for block 0 returns AX=004Fh and the monitor's 128-byte EDID block: the header
+       00h FFh FFh FFh FFh FFh FFh 00h, a byte sum of 00h modulo 256, and the same 128 bytes on ten
+       calls in a row;
+     - while a program calls BL=01h in a loop for at least 10 seconds, the BIOS tick count at
+       0040:006Ch keeps pace with the real-time clock (at most 2 ticks behind over the run).
+
+     Interrupts stay enabled between the accesses to the DDC lines and are disabled, if at all, only
+     within a single access, never for a whole byte or the whole call; the emulator checks this, the
+     card checks the tick count. The evidence is a dated checklist (the card, the ROM and its
+     version, the host, the monitor, each check passed or failed) and the log of the program that ran
+     the checks. Windows acceptance stays out of scope.
+  8. **Milestone 8: DOS games** (opened 24 November 2026, M8-GAMES). Under MS-DOS 6.22, booted as
+     milestone 2 boots (M2-BOOT) plus only what a game's own documentation requires, each of these
+     games runs without error: SimCity (the first, 1989), Commander Keen 1, Commander Keen 4,
+     Duke Nukem (1991), Duke Nukem 3D, Doom, Doom II, Quake, and Jones in the Fast Lane (the EGA
+     version).
+     - **Modes** (M8-MODES): each game runs in the lowest- and in the highest-resolution video mode
+       that both the game and the card offer (fewest and most pixels; when several modes tie, each of
+       them). The card is the DSP-3364P with 2 MB; a mode it offers is one it can display within the
+       data book's limits, so modes no VGA has (Hercules, Tandy and similar) are not offered. A game
+       with one such mode runs in that mode.
+     - **Without error:** the game starts and shows its title and menu, a game is started and played
+       for at least five minutes, and the game is left through its own menu to a legible MS-DOS
+       prompt; no crash, hang, error message or significant graphical glitch, judged as in
+       milestones 3 and 4. Sound is not judged.
+     - **Speed** (M8-SLOW): on a fast host a game may run under FreeDOS's SLOWDOWN.EXE, loaded under
+       MS-DOS 6.22 before the game, to be playable. Speed is not judged, and needing SLOWDOWN is not
+       a fault of the ROM.
+
+     The versions, and the modes each game runs in, are named in the milestone-8 contract when it is
+     recorded. Milestone 8 brings in the CGA and EGA graphics modes these games use, mode 13h with the
+     games' own register programming on top of it, and the VESA modes of the highest-resolution runs;
+     their rules are reviewed for this milestone.
+  9. **Milestone 9: Windows 98 SE in safe mode** (opened 24 November 2026, M9-SAFE). Windows 98 SE
+     (English) installed on the host; from the Startup Menu (F8 at boot), Safe mode. Safe mode runs
+     Windows' standard VGA driver (640x480, 16 colours), so this milestone needs no chip driver. It
+     passes when all of these hold:
+     - the Startup Menu and every line of text before the desktop are legible, as milestone 1
+       defines legible;
+     - the desktop appears with readable text, visible window frames and menus, and the mouse cursor
+       follows the mouse;
+     - the Start menu and one of its submenus open and are readable; My Computer and a folder open
+       in Explorer windows; Notepad opens, typed text appears, and the file is saved through the File
+       menu; Display Properties opens; a window is dragged and resized without leaving wrong pixels
+       behind;
+     - colours: in Paint the colour box shows the 16 standard VGA colours, each one right (black,
+       white, the two greys, and the dark and bright red, green, yellow, blue, magenta and cyan), none
+       swapped or missing, and the default Windows colour scheme looks right (teal desktop, grey window
+       faces, blue title bars);
+     - Shut Down ends Windows cleanly, without a hang or an error caused by the video BIOS.
+
+     One host of the target range. The evidence is a dated checklist (the card, the ROM and its
+     version, the host, the Windows build, each check passed or failed) and the VGALOG recording of
+     the same boot.
+  10. **Milestone 10: Windows 98 SE at 800x600 in 256 colours** (opened 24 November 2026, M10-S3DRV).
+     Windows 98 SE in normal mode with its own S3 Trio32/64 display driver, the one on the Windows 98
+     SE CD that Plug and Play installs for the card, set to 800x600 at 8 bits per pixel (256 colours)
+     at the driver's default refresh rate. The milestone passes when milestone 9's checks hold in
+     this mode (the boot text, the desktop, the same actions, Shut Down), Display Properties shows
+     800x600 and 256 colours, and the colours are right: Paint's colour box shows its colours
+     correctly, and a 256-colour gradient bitmap shows no wrong or flickering colours. One host;
+     the evidence as in milestone 9. This milestone brings in what that driver asks of the video
+     BIOS (the mode set it calls and the state it expects); its rules are reviewed for it.
 
   Milestone 3 needs only standard VGA: mode 13h and the DAC block load AX=1012h. Milestone 4 is the
   first that needs VBE: VESA mode 101h (640x480 in 256 colours, banked; recorded on a card on
   2 November 2026, [`docs/cleanroom/milestone-calls.md`](cleanroom/milestone-calls.md)). It brings in part C (4F00h, 4F01h for 100h
   and 101h, 4F02h, the window function, which the program reaches without an INT 10h call) and part
-  B's mode set for that one mode. Everything else stays outside the current scope: the other S3 and
-  VESA modes, 132 columns and 50 lines, other games and Windows; those documents are kept for later
-  milestones. One idea is recorded for later still, outside every milestone so far
+  B's mode set for that one mode. Everything else stays outside the current scope: the S3 and VESA
+  modes no milestone names, 132 columns and 50 lines, games other than milestone 8's, and Windows
+  beyond milestones 9 and 10;
+  those documents are kept for later milestones. One idea is recorded for later still, outside every
+  milestone so far
   (#115): converter-friendly modes next to
   the VESA ones, on every chip and ROM of ours (Trio64 764, Trio64V+ 765, Trio64V2 775) — 1280x720 at 60 Hz (720p), 1920x1080 interlaced at 60 fields per second (1080i) and
   320x240 at 15.7 kHz (240p), CEA-861 timings a converter or upscaler takes without scaling, at 8 and
@@ -282,12 +374,18 @@ how the decision was reached (`docs/clean-room-archive.md`, "Scope, base and lic
   `docs/cleanroom/decisions-milestones-1-4.md`), so CLS / DOSKEY
   surround is out of the contract. Text-output functions VGALOG omits still come from the standard or a
   fuller trace where EDIT needs them.
-- **Scope of the leak review:** a clean-room implementation of milestones 1-6. What has crossed so far
-  covers milestones 1-4, the first milestone set for the clean side (decision of 15 November 2026,
-  #200); the rules of milestones 5 and 6 are written but not reviewed, and cross when a review clears
-  them ([`docs/cleanroom/allowlist.md`](cleanroom/allowlist.md) "Not cleared"). Milestone 7 and later
-  get their own review when they are set (`docs/cleanroom/LEAK-REVIEW.md`
-  "Scope of this review").
+  Milestones 6 to 10 get no recording from the dirty side first (owner decision 86BOX-CONTRACT,
+  24 November 2026): the clean side records the INT 10h calls of their programs itself, in 86Box
+  with the clean ROM under the conditions of "Group B" below (VGALOG inside the virtual machine, or
+  an emulator trace). Those traces are the clean side's own records and need no review. The pass
+  conditions above are the requirement, and the pass runs are made on the card.
+- **Scope of the leak review:** a clean-room implementation of milestones 1-4 and 6-10 (milestone 5 is
+  dropped). What has crossed so far covers milestones 1-4, the first milestone set for the clean side
+  (decision of 15 November 2026, #200). The rules of milestone 6 are written but not reviewed, and
+  cross when a review clears them ([`docs/cleanroom/allowlist.md`](cleanroom/allowlist.md) "Not
+  cleared"); milestones 7 to 10 cross first as the pass conditions above, and their rules and
+  contracts are written and reviewed as they are recorded (`docs/cleanroom/LEAK-REVIEW.md` "Scope of
+  this review").
 
 ## Rules for the open-source BIOSes and emulators
 
@@ -379,6 +477,11 @@ The clean implementers may:
   whose system BIOS runs as the host only (run, never read, disassembled or compared); the ROM at
   C0000h read back and compared with the clean image before a trace is used. The trace shows what is
   asked of the clean ROM; a difference from the contract goes back as a question through the wall.
+  For milestones 6 to 10 this trace is the contract (86BOX-CONTRACT): run each milestone's programs
+  (FreeDOS 1.4, the milestone-8 games, Windows 98 SE in safe and normal mode) in 86Box with the clean
+  ROM and record their calls; obtain the programs yourselves. A program may take another path when
+  the clean ROM answers differently (a shorter mode list, for example), so the pass run on the card
+  decides; mouse input needs a manual 86Box session.
 
 The clean implementers cannot:
 
@@ -402,7 +505,7 @@ VGATEST), or labelled as a project design choice; never as code, and never as a 
 
 What the clean ROM has to do besides the standard VGA functions (INT 10h AH=00h-1Ch,
 [`docs/bios-rules.md`](bios-rules.md)), numbered as the specifications cite them. Parts A, B and C of
-[`docs/cleanroom/`](cleanroom/) specify them, and part D the monitor sense of milestone 5; the milestones above decide which are needed when.
+[`docs/cleanroom/`](cleanroom/) specify them (part D, the monitor sense, belonged to the dropped milestone 5 and does not cross); the milestones above decide which are needed when.
 
 1. **Chip start-up at POST** (part A): the S3 register unlock and the lock left as found, the memory
    size, the memory clock, the PCI base, the enhanced mode set-up and the graphics engine reset. The
