@@ -28,6 +28,11 @@
 ;   D:MEM a= exp= got=                a memory mismatch (address, expected, read)
 ;   D:DAC try=n ok | i= got= exp=     VALIDATE DAC check, read n (1, 2, or 3 after the BIOS call
 ;                                     again): all entries right, or the first wrong entry with its R G B
+;   D:DDC chip= cr6f= cr55= cr5c= idx= gip=   VALIDATE's DDC wiring probe (Trio32/64/V+): the values
+;                                     found and one General Input Port read (3C8h, CR55 bit 2 = 1);
+;                                     D:DDCGOP b= gop= g0= gip= g1m= g10m= back= per GOP bit toggled
+;                                     (GIP at once, ~20 us, ~1 ms, ~10 ms; after the restore); D:DDC end ...
+;                                     the read-back after the restore; D:DDC skip chip= on other chips
 ;   D:END lost=                       end of the log; lost = bytes dropped because the buffer was full
 ;
 ; Tool contract

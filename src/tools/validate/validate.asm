@@ -30,11 +30,18 @@
 ;     D6 clear, windowed access available).
 ;
 ; Usage
-;   VALIDATE [/Q] [/V] [/S] [/B] [/N s] [/U] > VALIDATE.LOG
+;   VALIDATE [/Q] [/V] [/S] [/B] [/N s] [/U] [/O reg] > VALIDATE.LOG
 ;   /H (or /?) prints the parameters and the monitor note.
 ;   /S  silent: no start notice and monitor warning on stderr, no key press (for batch runs).
 ;   /Q  skip the 2 MB VRAM test.  /B  CR31 bit 2 for the whole run.  /N s  retention check (1-60 s).
 ;   /U  SR18 bit 6 stress.  /V  debug log in VALIDATE.DBG.
+;   /O  a register override after every VESA mode set (4F02h with a mode number of 100h or more that
+;       returns 004Fh) and every S3 extended mode set (AH=00h, AL bits 6-0 above 13h), never in the
+;       standard modes 00h-13h: /O CR31+04 sets CR31 bit 2, /O SR15-80 clears SR15 bit 7, /O CR54=18
+;       writes CR54 (SRxx, CRxx, GRxx or ARxx, hex; ARxx only with =). Up to 8, repeat /O; one log line
+;       names them. A bench switch (#412), not a test: the tests see the overridden registers. It hooks
+;       INT 10h for the run (ovi10).
+;       /V also runs the DDC wiring probe (ddcprobe: D:DDC records, Trio32/Trio64/Trio64V+ only).
 ;   When stdout is a file, every test line is written and committed (INT 21h AH=40h then AH=68h)
 ;   before the next test starts, so after a freeze the last line in the log names the hung test.
 ;   Exit code 0 = no FAIL, 1 = at least one FAIL.
@@ -130,8 +137,13 @@ start:  cld
         mov byte [busbit],1
         jmp .op
 .o5:    cmp al,'U'
-        jne .o6
+        jne .o5o
         mov byte [lutsw],1
+        jmp .op
+.o5o:   cmp al,'O'                      ; /O CR31+04: a register override after every VESA
+        jne .o6                         ; and S3 mode set (ovparse, ovi10)
+        call ovparse
+        jc .nbad
         jmp .op
 .o6:    cmp al,'N'
         jne .op
@@ -205,7 +217,8 @@ start:  cld
         jne .go
         mov ax,0x4C00
         int 0x21
-.go:    cmp byte [vreq],1               ; /V: debug log in VALIDATE.DBG
+.go:    call ovhook                     ; /O: the INT 10h hook, under /V's (vinit hooks after it)
+        cmp byte [vreq],1               ; /V: debug log in VALIDATE.DBG
         jne .gs
         mov ax,cs
         add ax,0x4000
@@ -220,6 +233,7 @@ start:  cld
         int 0x21
 .gs:    call save_screen
         call chipfind                   ; the chip and its datasheet limits (src/tools/common/chip.inc)
+        call ddcprobe                   ; /V only: the DDC wiring probe (D:DDC records, no output)
         PS 'VALIDATE ',VERSION,' - VGA/SVGA/VESA conformance test for Trio64-family video BIOSes',13,10
         PS 'Chip: '
         call chipname
@@ -228,6 +242,7 @@ start:  cld
         PS 'Category column: ROM (image), MDA CGA EGA VGA (IBM BIOS standards), VBE (VESA), S3 (chip).',13,10
         PS 'Values in detail lines: REG=actual(expected), masked to the bits under test.',13,10
         PS 'This tool holds only public-source checks; the ROM-of-ours tests are in S3ROM.COM.',13,10
+        call ovprint                    ; /O: the overrides, one line
         ; phase1: the S3TEST-derived clean tests
         call phase1
         call compat_run                 ; the S3COMPAT-derived clean sequence
@@ -267,6 +282,7 @@ start:  cld
         call restore_screen             ; before the console write, so the summary lands below the old screen
         call flush                      ; writes the buffer, commits the log when stdout is a file
         call vdone
+        call ovunhook                   ; /O: after vdone, which puts back the vector it found (ovi10)
         mov ah,0x0D                     ; SMARTDRV: the log and VALIDATE.DBG
         int 0x21
         mov ax,0x4C00
@@ -274,6 +290,570 @@ start:  cld
         je .x
         mov al,1
 .x:     int 0x21
+
+; ddcprobe - /V only: the DDC wiring probe of a Trio32/Trio64 board (and a Trio64V+, either mode).
+; Pure observation for the clean-room question on which General Output Port and General Input Port
+; bits a board wires to the VGA connector's DDC lines (pins 12 and 15). The data book gives the ports
+; (T32/64 10.3, 10.4: a CR5C write strobes STWR and latches GOP bits 7-0 on GD7-0; with CR55 bit 2 = 1
+; an I/O read of 3C8h strobes STRD and reads the GIP buffer) but leaves the bits to the board
+; (chip-rules T64-DDC-1). The probe toggles one GOP bit at a time around the value found, reads the
+; GIP at once after each write, after about 20 us, 1 ms and 10 ms more, and again after the restore,
+; and logs the raw bytes; no verdict, no result line, nothing on stdout. A wired open-collector DDC
+; line shows as a GIP bit that follows a GOP bit (driven low reads 0, released reads 1 through the
+; pull-up) and holds that value at every read time. A board without the buffer reads the DAC write
+; index or the floating GD[7:0] lines, and those still carry the value the CR5C write put on them
+; (the data book: GD[7:0] carries the BIOS ROM data, the GOP output and the GIP input, and nothing
+; else), so a GIP bit can follow its own GOP bit with no wiring at all. The #411 runs showed that
+; echo on every board (5 to 8 bits following at once). The four read times tell the two apart where
+; the floating line drifts (leakage on a line with no driver) within the 10 ms; a driven input does
+; not drift. A bit that still follows at 10 ms stays open; the continuity check of #410 settles it.
+; Records (all hex):
+;   D:DDC chip=n cr6f=xx cr55=xx cr5c=xx idx=xx gip=xx   as found: chip class (chip.inc), CR6F,
+;                       CR55, CR5C, the DAC write index (3C8h with CR55 bit 2 = 0) and one GIP read
+;   D:DDCGOP b=n gop=xx g0=xx gip=xx g1m=xx g10m=xx back=xx   GOP bit n toggled: the value written
+;                       to CR5C; the GIP read at once (g0, no other access between the write and the
+;                       read), after about 20 us (gip), 1 ms more (g1m) and 10 ms more (g10m); the GIP
+;                       read about 20 us after CR5C is written back to the value found (back). The
+;                       times are counts of port 61h reads (20, 1000, 10000; about 1 us each on the
+;                       ISA side), not measured
+;   D:DDC end cr55=xx cr5c=xx idx=xx     read back after the restore (must equal the values found)
+;   D:DDC skip chip=n   not a Trio32, Trio64 or Trio64V+ (the Trio64V2 and UV+ have the serial port)
+; Left as found: CR55, CR5C, the DAC write index, CR38, CR39 and the 3D4h index. Interrupts are off
+; while a bit is probed (about 11 ms each); between the bits CR55 is back at the value found and the
+; interrupt flag as found, so the timer tick is not held off for the whole probe (about 90 ms). In:
+; nothing. Out: nothing. Keeps all registers.
+ddcprobe:
+        cmp byte [vflag],1
+        jne .r0
+        pushad
+        mov al,[chip]
+        cmp al,CHIP_T32
+        je .go
+        cmp al,CHIP_T64
+        je .go
+        cmp al,CHIP_T64VP
+        je .go
+        VS 'D:DDC skip chip='
+        call vhex2
+        call vnl
+        jmp .r
+.go:    pushf
+        cli
+        mov dx,0x3D4
+        in al,dx
+        mov [.idx3d4],al
+        mov al,0x38
+        call .rdcr
+        mov [.cr38],al
+        mov al,0x39
+        call .rdcr
+        mov [.cr39],al
+        mov ax,0x4838                   ; unlock: CR38 = 48h, CR39 = A5h
+        out dx,ax
+        mov ax,0xA539
+        out dx,ax
+        mov al,0x55
+        call .rdcr
+        mov [.cr55],al
+        mov al,0x5C
+        call .rdcr
+        mov [.cr5c],al
+        mov dx,0x3C8                    ; the DAC write index (CR55 bit 2 = 0 here)
+        in al,dx
+        mov [.dacidx],al
+        mov ah,[.cr55]                  ; CR55 bit 2 = 1: 3C8h reads the GIP
+        or ah,4
+        mov al,0x55
+        mov dx,0x3D4
+        out dx,ax
+        mov si,20
+        call .gip
+        mov [.gip0],al
+        VS 'D:DDC chip='
+        mov al,[chip]
+        call vhex2
+        VS ' cr6f='
+        mov al,0x6F
+        call .rdcr
+        call vhex2
+        VS ' cr55='
+        mov al,[.cr55]
+        call vhex2
+        VS ' cr5c='
+        mov al,[.cr5c]
+        call vhex2
+        VS ' idx='
+        mov al,[.dacidx]
+        call vhex2
+        VS ' gip='
+        mov al,[.gip0]
+        call vhex2
+        call vnl
+        xor cx,cx                       ; CL = bit number 0-7
+.bit:   mov ah,1
+        shl ah,cl
+        xor ah,[.cr5c]
+        mov bl,ah                       ; BL = the value written
+        mov al,0x5C
+        mov dx,0x3D4
+        out dx,ax
+        mov dx,0x3C8                    ; g0: at once, no access between the write and the read
+        in al,dx
+        mov [.g0],al
+        mov si,20
+        call .gip
+        mov bh,al                       ; BH = GIP with the bit toggled, after about 20 us
+        mov si,1000
+        call .gip
+        mov [.g1m],al                   ; about 1 ms more
+        mov si,10000
+        call .gip
+        mov [.g10m],al                  ; about 10 ms more
+        mov ah,[.cr5c]
+        mov al,0x5C
+        mov dx,0x3D4
+        out dx,ax
+        mov si,20
+        call .gip
+        push ax
+        VS 'D:DDCGOP b='
+        mov al,cl
+        call vhex2
+        VS ' gop='
+        mov al,bl
+        call vhex2
+        VS ' g0='
+        mov al,[.g0]
+        call vhex2
+        VS ' gip='
+        mov al,bh
+        call vhex2
+        VS ' g1m='
+        mov al,[.g1m]
+        call vhex2
+        VS ' g10m='
+        mov al,[.g10m]
+        call vhex2
+        VS ' back='
+        pop ax
+        call vhex2
+        call vnl
+        mov dx,0x3D4                    ; between the bits: CR55 as found (DAC reads), IF as found
+        mov ah,[.cr55]
+        mov al,0x55
+        out dx,ax
+        popf
+        pushf
+        cli
+        mov ah,[.cr55]                  ; CR55 bit 2 = 1 again for the next bit
+        or ah,4
+        mov al,0x55
+        out dx,ax
+        inc cl
+        cmp cl,8
+        jb .bit
+        mov dx,0x3D4                    ; restore CR55 (GIP off), CR5C, the DAC write index
+        mov ah,[.cr55]
+        mov al,0x55
+        out dx,ax
+        mov ah,[.cr5c]
+        mov al,0x5C
+        out dx,ax
+        mov dx,0x3C8
+        mov al,[.dacidx]
+        out dx,al
+        VS 'D:DDC end cr55='
+        mov al,0x55
+        call .rdcr
+        call vhex2
+        VS ' cr5c='
+        mov al,0x5C
+        call .rdcr
+        call vhex2
+        VS ' idx='
+        mov dx,0x3C8
+        in al,dx
+        call vhex2
+        call vnl
+        mov dx,0x3D4                    ; the locks and the index as found
+        mov ah,[.cr39]
+        mov al,0x39
+        out dx,ax
+        mov ah,[.cr38]
+        mov al,0x38
+        out dx,ax
+        mov al,[.idx3d4]
+        out dx,al
+        popf
+.r:     popad
+.r0:    ret
+.rdcr:  ; AL = CR index -> AL = value; DX = 3D4h on return
+        mov dx,0x3D4
+        out dx,al
+        inc dx
+        in al,dx
+        dec dx
+        ret
+.gip:   ; SI = number of port 61h reads to wait first (about 1 us each) -> AL = 3C8h read; keeps the rest
+        push cx
+        push dx
+        mov cx,si
+.gw:    in al,0x61
+        loop .gw
+        mov dx,0x3C8
+        in al,dx
+        pop dx
+        pop cx
+        ret
+.idx3d4 db 0
+.cr38   db 0
+.cr39   db 0
+.cr55   db 0
+.cr5c   db 0
+.dacidx db 0
+.gip0   db 0
+.g0     db 0
+.g1m    db 0
+.g10m   db 0
+
+; ---------------- /O register overrides ----------------
+; /O applies register values after every VESA and S3 mode set of the run, for bench runs that look
+; at a register the BIOS sets (#412: CR31 bit 2 in the packed and direct colour modes; SR15 bit 7 with
+; linear addressing). It is a bench switch, not a test: VALIDATE judges what it reads with the override
+; in place, so a register test of an overridden register reports the override, and the mode 03 line
+; at the end may show an extended register that the BIOS's mode 03 set leaves as the override left it.
+; Without /O nothing here runs and INT 10h is not hooked by it.
+
+; ovparse - one /O token at SI (after the O, spaces skipped): SR, CR, GR or AR, a 1-2 digit hex index,
+; then '=' (write the value), '+' (set the value's bits in what the register holds) or '-' (clear
+; them), a 1-2 digit hex value, and a space, a tab, '/' or the end of the line. No '|' or '&': DOS's
+; COMMAND.COM takes '|' as a pipe. ARxx takes '=' only (reading AR00-0F needs the palette address
+; source bit clear, which blanks the screen). Up to 8 tokens, applied in the order given; [ovtab]
+; holds kind letter, index, operation and value per token.
+; In: SI. Out: SI on the delimiter, CF on a bad token or a ninth one. Keeps the other registers.
+ovparse:
+        push ax
+        push bx
+        push cx
+        push dx
+        push di
+.sp:    cmp byte [si],' '
+        je .sp1
+        cmp byte [si],9
+        jne .k
+.sp1:   inc si
+        jmp .sp
+.k:     lodsb                           ; the kind letter
+        and al,0xDF
+        cmp al,'S'
+        je .k1
+        cmp al,'C'
+        je .k1
+        cmp al,'G'
+        je .k1
+        cmp al,'A'
+        jne .bad
+.k1:    mov bl,al
+        lodsb                           ; 'R'
+        and al,0xDF
+        cmp al,'R'
+        jne .bad
+        call ovhex
+        jc .bad
+        mov bh,al                       ; the index
+        lodsb                           ; the operation
+        cmp al,'='
+        je .o
+        cmp bl,'A'
+        je .bad
+        cmp al,'+'
+        je .o
+        cmp al,'-'
+        jne .bad
+.o:     mov cl,al
+        call ovhex
+        jc .bad
+        mov ch,al                       ; the value
+        mov al,[si]                     ; a delimiter must follow
+        cmp al,' '
+        je .st
+        cmp al,9
+        je .st
+        cmp al,'/'
+        je .st
+        cmp al,13
+        jne .bad
+.st:    movzx di,byte [ovcnt]
+        cmp di,8
+        jae .bad
+        inc byte [ovcnt]
+        shl di,2
+        mov [ovtab+di],bl
+        mov [ovtab+di+1],bh
+        mov [ovtab+di+2],cl
+        mov [ovtab+di+3],ch
+        clc
+        jmp .r
+.bad:   stc
+.r:     pop di
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
+
+; ovhex - 1-2 hex digits at SI -> AL, SI on the byte after them. CF when there is no digit.
+; Uses DX; keeps the other registers.
+ovhex:  xor dx,dx                       ; DL the value so far, DH the digits seen
+.h:     lodsb
+        cmp al,'0'
+        jb .e
+        cmp al,'9'
+        jbe .d
+        and al,0xDF
+        cmp al,'A'
+        jb .e
+        cmp al,'F'
+        ja .e
+        sub al,'A'-10
+        jmp .n
+.d:     sub al,'0'
+.n:     shl dl,4
+        or dl,al
+        inc dh
+        cmp dh,2
+        jb .h
+        mov al,dl
+        clc
+        ret
+.e:     dec si                          ; the byte that ended the number
+        or dh,dh
+        jz .bad
+        mov al,dl
+        clc
+        ret
+.bad:   stc
+        ret
+
+; ovprint - /O: one line in the log naming the overrides, before the first test:
+; "Register overrides after every VESA and S3 mode set (/O): CR31+04 SR15+80". Keeps all registers.
+ovprint:
+        cmp byte [ovcnt],0
+        je .x
+        pusha
+        PS 'Register overrides after every VESA and S3 mode set (/O):'
+        xor bx,bx
+        movzx cx,byte [ovcnt]
+.l:     mov al,' '
+        call putc
+        mov al,[ovtab+bx]
+        call putc
+        mov al,'R'
+        call putc
+        mov al,[ovtab+bx+1]
+        call phex2
+        mov al,[ovtab+bx+2]
+        call putc
+        mov al,[ovtab+bx+3]
+        call phex2
+        add bx,4
+        loop .l
+        PS 13,10
+        popa
+.x:     ret
+
+; ovhook / ovunhook - /O: hook INT 10h with ovi10, and put the vector back. ovhook runs before vinit,
+; so /V's hook sits on top of ovi10 and vdone puts ovi10 back; ovunhook runs after vdone.
+; Both do nothing without /O. Keep all registers.
+ovhook: cmp byte [ovcnt],0
+        je .x
+        pusha
+        push es
+        mov ax,0x3510
+        int 0x21
+        mov [ovold10],bx
+        mov [ovold10+2],es
+        mov dx,ovi10
+        mov ax,0x2510
+        int 0x21
+        mov byte [ovhooked],1
+        pop es
+        popa
+.x:     ret
+
+ovunhook:
+        cmp byte [ovhooked],1
+        jne .x
+        pusha
+        push ds
+        lds dx,[ovold10]
+        mov ax,0x2510
+        int 0x21
+        pop ds
+        mov byte [ovhooked],0
+        popa
+.x:     ret
+
+; ovi10 - /O: the INT 10h hook. Every call goes to the BIOS. After a VESA mode set (AX = 4F02h with
+; BX bits 8-0 at least 100h, and AX = 004Fh back) or an S3 extended mode set (AH = 00h with AL bits 6-0
+; above 13h) it applies the overrides (ovapply). The standard modes 00h-13h are never overridden.
+; A mode set the BIOS makes through INT 10h inside another one (a 4F02h that calls its own AH=00h)
+; is not overridden: [ovdepth] counts the mode sets under way, and only the outermost one applies
+; the overrides, once the BIOS has finished all of its work.
+; The caller gets the BIOS's registers and flags, with its own IF.
+ovi10:  cmp ax,0x4F02
+        je .v
+        or ah,ah
+        jnz .ch
+        push ax
+        and al,0x7F
+        cmp al,0x13
+        pop ax
+        ja .go
+.ch:    jmp far [cs:ovold10]
+.v:     push bx
+        and bx,0x01FF
+        cmp bx,0x0100
+        pop bx
+        jb .ch
+.go:    push ax                         ; the function, to judge the result
+        inc byte [cs:ovdepth]
+        pushf
+        call far [cs:ovold10]
+        push bp
+        mov bp,sp                       ; [bp+2] function, [bp+4] IP, [bp+6] CS, [bp+8] caller's flags
+        pushf                           ; [bp-2]: the BIOS's flags
+        dec byte [cs:ovdepth]
+        jnz .na                         ; inside another mode set: that one applies them
+        cmp word [bp+2],0x4F02
+        jne .ap
+        cmp ax,0x004F
+        jne .na
+.ap:    call ovapply
+.na:    push ax
+        mov ax,[bp-2]                   ; the BIOS's flags with the caller's IF
+        and ax,0xFDFF
+        test byte [bp+9],0x02
+        jz .ni
+        or ah,0x02
+.ni:    mov [bp+8],ax
+        pop ax
+        add sp,2
+        pop bp
+        add sp,2
+        iret
+
+; ovapply - the overrides of [ovtab] on the current mode, in the order given. SR08 = 06h and CR38 =
+; 48h, CR39 = A5h unlock the extended registers for the writes; the locks and the 3C4h, 3CEh and CRTC
+; index registers are put back as found. The CRTC is at 3D4h or 3B4h by MISC bit 0. '=' writes the
+; value; '+' and '-' read the register, set or clear the value's bits and write it back. ARxx is
+; written through the 3C0h flip-flop (reset by an input status read, index bit 5 set so the screen
+; stays on); the flip-flop is left at the index. Uses only CS: data (it runs inside INT 10h).
+; In: nothing. Out: nothing. Keeps all registers and the flags.
+ovapply:
+        pushf
+        pusha
+        mov dx,0x3CC
+        in al,dx
+        mov dx,0x3B4
+        test al,1
+        jz .m
+        mov dx,0x3D4
+.m:     mov [cs:ov_crt],dx
+        in al,dx
+        mov [cs:ov_cri],al
+        mov dx,0x3C4
+        in al,dx
+        mov [cs:ov_sri],al
+        mov dx,0x3CE
+        in al,dx
+        mov [cs:ov_gri],al
+        mov dx,0x3C4
+        mov al,8
+        out dx,al
+        inc dx
+        in al,dx
+        mov [cs:ov_sr08],al
+        mov al,6
+        out dx,al                       ; unlock the extended SRs
+        mov dx,[cs:ov_crt]
+        mov al,0x38
+        out dx,al
+        inc dx
+        in al,dx
+        mov [cs:ov_cr38],al
+        mov al,0x48
+        out dx,al
+        dec dx
+        mov al,0x39
+        out dx,al
+        inc dx
+        in al,dx
+        mov [cs:ov_cr39],al
+        mov al,0xA5
+        out dx,al                       ; unlock the extended CRs
+        xor bx,bx
+        movzx cx,byte [cs:ovcnt]
+.l:     mov al,[cs:ovtab+bx]
+        cmp al,'A'
+        je .ar
+        mov dx,0x3C4
+        cmp al,'S'
+        je .w
+        mov dx,0x3CE
+        cmp al,'G'
+        je .w
+        mov dx,[cs:ov_crt]
+.w:     mov al,[cs:ovtab+bx+1]
+        out dx,al
+        inc dx
+        in al,dx
+        mov ah,[cs:ovtab+bx+2]
+        cmp ah,'='
+        jne .w1
+        mov al,[cs:ovtab+bx+3]
+        jmp .w3
+.w1:    cmp ah,'+'
+        jne .w2
+        or al,[cs:ovtab+bx+3]
+        jmp .w3
+.w2:    mov ah,[cs:ovtab+bx+3]
+        not ah
+        and al,ah
+.w3:    out dx,al
+        jmp .n
+.ar:    mov dx,[cs:ov_crt]
+        add dx,6                        ; 3DAh or 3BAh: the flip-flop to the index
+        in al,dx
+        mov dx,0x3C0
+        mov al,[cs:ovtab+bx+1]
+        or al,0x20
+        out dx,al
+        mov al,[cs:ovtab+bx+3]
+        out dx,al
+.n:     add bx,4
+        loop .l
+        mov dx,[cs:ov_crt]              ; the locks and the indexes back
+        mov al,0x39
+        mov ah,[cs:ov_cr39]
+        out dx,ax
+        mov al,0x38
+        mov ah,[cs:ov_cr38]
+        out dx,ax
+        mov al,[cs:ov_cri]
+        out dx,al
+        mov dx,0x3C4
+        mov al,8
+        mov ah,[cs:ov_sr08]
+        out dx,ax
+        mov al,[cs:ov_sri]
+        out dx,al
+        mov dx,0x3CE
+        mov al,[cs:ov_gri]
+        out dx,al
+        popa
+        popf
+        ret
 
 ; Phase 1: the clean tests of the old S3TEST.
 phase1: call t_rom
@@ -3047,9 +3627,10 @@ bios_tests:
 ;                         AX=1130h BH=3, 8 AX=1104h: the 8x16 glyph of BH=6, 10h AX=1110h (8x8 user
 ;                         glyph): in plane 2, 20h and recalculated: BDA 485h = 8, 484h = 49, CR09 = 7,
 ;                         40h AX=1103h: SR03 = the block specifier BL (05h, then 00h)
-;   AH=12h BL=20h         WARN 1 INT 05h (cleared first) does not point into the video BIOS segment
-;                         (the segment of the INT 10h vector as VALIDATE found it, also with /V,
-;                         whose INT 10h hook would otherwise be compared, #381)
+;   AH=12h BL=20h         WARN 1 INT 05h (cleared first) does not point into the video BIOS image:
+;                         its linear address must lie above C0000h (the 55AAh signature) and below
+;                         C0000h + 512 * the size byte at C000:0002h. The INT 10h vector is not
+;                         used: VALIDATE's own /V hook (#381) or a resident program (#417) may own it
 
 bios_gaps:
         mov ax,4
@@ -3244,14 +3825,22 @@ bios_gaps:
         mov ah,0x12
         mov bl,0x20
         int 0x10
-        mov ax,[es:0x42]                ; the video BIOS segment: the INT 10h vector, or with /V
-        cmp byte [cs:vhooked],1         ; the one before VALIDATE hooked it (0000:0042h is then
-        jne .vs                         ; VALIDATE's own segment, #381)
-        mov ax,[cs:vold10+2]
-.vs:    cmp ax,[es:0x16]
-        jne .r1
-        cmp word [es:0x14],0
-        jne .r2
+        xor ax,ax                       ; ES = 0 again for the vector reads
+        mov es,ax
+        movzx eax,word [es:0x16]        ; INT 05h as a linear address: a routine in the video BIOS
+        shl eax,4                       ; image, above its 55AAh signature at C0000h and below C0000h
+        movzx edx,word [es:0x14]        ; + 512 * the size byte at C000:0002h (the option ROM
+        add eax,edx                     ; header). Not the segment of the INT 10h vector: VALIDATE's
+        sub eax,0xC0000                 ; /V hook (#381) or a resident program (#417) may own it
+        jbe .r1                         ; at or below C0000h
+        push fs
+        mov dx,0xC000
+        mov fs,dx
+        movzx edx,byte [fs:2]           ; the image size in 512-byte units
+        pop fs
+        shl edx,9
+        cmp eax,edx
+        jb .r2
 .r1:    PS 'not implemented (IBM sets INT 05h)'  ; (a reference-ROM remark removed in the split)
         WARNB 1
 .r2:    mov eax,[tmpd]
@@ -3460,7 +4049,8 @@ texp:   ; DX pos, BX expected
 ;                              (pixels by AH=0Dh: colour where the font bit is set, 0 elsewhere), the
 ;                              same with BL bit 7 set leaves the cell 0 (XOR), AH=0Ah writes the
 ;                              glyph too: fail bits 1, 2, 4, 8 (one per mode)
-;   AX=1120h-1124h fonts       1 1120h: INT 1Fh vector, 2 1121h: INT 43h, BDA 485h height, 484h rows-1
+;   AX=1120h-1124h fonts       1 1120h: INT 1Fh vector (put back as found after the check, #420),
+;                              2 1121h: INT 43h, BDA 485h height, 484h rows-1
 ;                              for BL=1-3 (14, 25, 43 rows), 4 BL=0 rows from DL, 8 1122h/1123h/1124h:
 ;                              INT 43h = the 8x14/8x8/8x16 table of AX=1130h, height 14/8/16 and 25
 ;                              rows; WARN 01: 1122h gives height 16 with the 8x16 table (no 8x14 font)
@@ -3925,6 +4515,7 @@ xcheckc:
         ret
 
 xortab: db 0x04,3,1, 0x06,1,2, 0x0D,0x0C,4, 0x12,0x0E,8, 0
+i1fsave: dd 0                          ; tfont: the INT 1Fh vector as found (#420)
 
 ; ---------------------------------------------------------------- AX=1120h-1124h
 
@@ -3932,6 +4523,12 @@ tfont:  TB C_EGA,'AX=1120-1124 graphics fonts'
         call tdots
         mov ax,0x12
         int 0x10
+        push es
+        xor ax,ax
+        mov es,ax
+        mov eax,[es:0x7C]               ; INT 1Fh as found: put back after the check (#420; a mode
+        mov [i1fsave],eax               ; set does not reset INT 1Fh, and fntuser is freed at exit)
+        pop es
         push es                         ; 1120h: INT 1Fh = ES:BP
         push bp
         mov bp,fntuser
@@ -3944,6 +4541,8 @@ tfont:  TB C_EGA,'AX=1120-1124 graphics fonts'
         mov es,ax
         mov ax,[es:0x7C]
         mov dx,[es:0x7E]
+        mov ebx,[i1fsave]               ; INT 1Fh back
+        mov [es:0x7C],ebx
         pop es
         cmp ax,fntuser
         jne .f1
@@ -9568,13 +10167,16 @@ s_start db 'VALIDATE ',VERSION,': the test takes about 3 minutes. The screen wil
         db 'Press any key to continue, Esc to cancel.',13,10
 s_start_len equ $-s_start
 s_help  db 'VALIDATE ',VERSION,' - VGA / SVGA / VESA conformance test for Trio64-family video BIOSes',13,10
-        db '  VALIDATE [/Q] [/V] [/S] [/B] [/N s] [/U] > VALIDATE.LOG',13,10
+        db '  VALIDATE [/Q] [/V] [/S] [/B] [/N s] [/U] [/O reg] > VALIDATE.LOG',13,10
         db '  /Q                  skip the 2 MB VRAM test',13,10
         db '  /S                  silent: no start notice and monitor warning, no key press',13,10
         db '  /V                  debug log in VALIDATE.DBG (BIOS calls, registers, timing)',13,10
         db '  /B                  set CR31 bit 2 (16-bit VGA bus) for the run; cleanup restores it',13,10
         db '  /N s                retention check: pattern written, s seconds waited, verified (1-60)',13,10
         db '  /U                  SR18 bit 6 stress: palette load bursts vs the VRAM pattern',13,10
+        db '  /O CR31+04          after every VESA and S3 mode set: SRxx, CRxx, GRxx or ARxx,',13,10
+        db '                      =value writes it, +bits sets them, -bits clears them (hex;',13,10
+        db '                      AR only =); up to 8, repeat /O. A bench switch, not a test.',13,10
         db '  /H, /?              this help',13,10
         db 'About 3 minutes; a key starts it, Esc cancels. Exit code 0 = no FAIL, 1 = a FAIL.',13,10
         db 'Monitor: line frequencies up to 91 kHz (1280x1024 at 85 Hz in the 4F14 refresh test)',13,10
@@ -9667,6 +10269,19 @@ cr31_0  db 0                            ; CR31 as found before /B
 retsw   db 0                            ; /N given
 retsec  dw 0                            ; /N: the wait in seconds
 lutsw   db 0                            ; /U given
+ovcnt   db 0                            ; /O: the number of overrides
+ovhooked db 0                           ; /O: ovi10 is on INT 10h
+ovdepth db 0                            ; /O: mode sets under way in ovi10 (only the outermost applies)
+ovtab   times 8*4 db 0                  ; /O: kind letter, index, '=' '+' or '-', value
+ov_crt  dw 0                            ; ovapply: the CRTC index port, 3D4h or 3B4h
+ov_cri  db 0                            ; ovapply: the indexes and locks as found
+ov_sri  db 0
+ov_gri  db 0
+ov_sr08 db 0
+ov_cr38 db 0
+ov_cr39 db 0
+align 4
+ovold10 dd 0                            ; /O: the INT 10h vector ovhook found
 lutv    db 0                            ; the SR18 bit 6 value under test
 sr18_0  db 0                            ; SR18 as found
 wrapi   db 0                            ; the 4F07 wrap offset under test

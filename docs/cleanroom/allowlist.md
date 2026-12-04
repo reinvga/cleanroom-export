@@ -226,6 +226,37 @@ the unimplemented 4F04h); questions 3, 5, 7 and 9 cross. The later-milestone IDs
   card logs on the test machine for the return export ([return-export.md](return-export.md)). The
   export puts it in `src/tools/zip/`, checked against its SHA-256; the gate does not search it.
   REPORT, which calls it on the dirty side, does not cross.
+- **DDCREAD** ([src/tools/ddcread/ddcread.asm](../../src/tools/ddcread/ddcread.asm), with the shared
+  [version.inc](../../src/tools/common/version.inc) and [chip.inc](../../src/tools/common/chip.inc)
+  assembled without `CHIPVAR`) - owner decision of 3 December 2026 that it crosses, so the clean side
+  can see on a card whether a DDC2 monitor answers on the board's DDC lines and what its EDID holds,
+  independently of the ROM on the card (milestone 7). It drives the I2C read of the EDID (spec C
+  VBE-103) through the serial port register MMFF20 of the Trio64V+, Trio64V2 and Trio64UV+ itself and
+  calls no BIOS function; it reads and prints, and judges only the EDID header and checksum (VESA EDID
+  as RBIL gives it). Its sources are the primary extracts
+  [i2c-bus-standard-mode.md](primary-extracts/i2c-bus-standard-mode.md),
+  [trio64vplus-serial-port-and-mmio-window.md](primary-extracts/trio64vplus-serial-port-and-mmio-window.md)
+  and [trio-general-io-ports-ddc.md](primary-extracts/trio-general-io-ports-ddc.md), which cross with it
+  under the same decision; the emulator's DDC model (`vgaemu.py` `attach_ddc`, `DdcMonitor`) and its
+  clean-tagged tests `ddcread` and `vbe_ddc` cross with the emulator core's next delta review. On the
+  same condition as VALIDATE: nothing in it may come from a reference or patched ROM. Written dirty-side
+  first (from the bench probe B410DDC of #410, spec C open question 21, which it replaces and which
+  never crossed); only a copy meeting that condition crosses, after its first leak review. Awaiting its first leak review (`commit: unreviewed` in
+  export-control.md); the tests SKIP in the distribution until DDCREAD.COM is built
+  there.
+- **S3ALIAS** (src/tools/s3alias/s3alias.asm, with the shared
+  [version.inc](../../src/tools/common/version.inc)) - owner decision of 4 December 2026 that it
+  crosses, so the clean side can run Pinball Illusions' S3 driver (milestone 8, DOS games) on any VBE
+  BIOS, the clean ROM included. A TSR: INT 10h AH=00h AL=49h becomes AX=4F02h BX=0101h and AL=4Bh
+  becomes BX=0103h, AL bit 7 becomes BX bit 15; when 4F02h does not return 004Fh the original call
+  goes to the BIOS unchanged. Its sources: the game's two calls (black-box observation of the game,
+  spec C S3M-2), RBIL tables 00010, 00083 and 04082 and the 4F02h entry (VESA mode numbers 101h and
+  103h, bit 15), the IBM meaning of AL bit 7. On the same condition as VALIDATE: nothing
+  in it may come from a reference or patched ROM. The emulator's `s3alias` test, which judged the old
+  mapping in dirty-tests.py, is now in tests.py and clean-tagged (VBE 4F03h after the call, and the
+  memory and mode the same as after the matching 4F02h call); it SKIPs in the distribution until
+  S3ALIAS.COM is built there. Awaiting its first leak review (`commit: unreviewed` in
+  export-control.md).
 
 ### The tool crossing copies (make cleanroom-export, #301)
 

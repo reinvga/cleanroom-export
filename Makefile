@@ -16,7 +16,7 @@ COMMON = src/tools/common
 INCS = $(wildcard $(COMMON)/*.inc)
 # the tools this distribution can build: each needs all of its source and includes, and a file held
 # by a leak review is not in the distribution (MANIFEST.txt), so neither is a tool that needs it
-TOOLS = build/VALIDATE.COM build/VBESHOW.COM build/VGASHOW.COM build/DACDUMP.COM build/VGALOG.COM build/VGAREGS.COM build/VGAREGSW.EXE build/RUNTESTS.BAT
+TOOLS = build/VALIDATE.COM build/VBESHOW.COM build/VGASHOW.COM build/DACDUMP.COM build/VGALOG.COM build/VGAREGS.COM build/VGAREGSW.EXE build/RUNTESTS.BAT build/DDCREAD.COM
 POC = build/HELLO64K.ROM
 
 all: tools
@@ -52,6 +52,11 @@ build/VGAREGSW.EXE: src/tools/vgaregs/vgaregsw.asm $(INCS) | build
 # next to the tools, in this distribution once its leak review cleared it (MANIFEST.txt)
 build/RUNTESTS.BAT: src/tools/runtests.bat | build
 	cp $< $@
+
+# DDCREAD, a DDC2 monitor's EDID through the serial port register MMFF20 without a BIOS call: in this
+# distribution once its leak review cleared it (MANIFEST.txt)
+build/DDCREAD.COM: src/tools/ddcread/ddcread.asm $(INCS) | build
+	"$(NASMBIN)" -f bin -i$(COMMON)/ -o $@ $<
 
 tools: $(TOOLS)
 

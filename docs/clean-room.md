@@ -222,11 +222,11 @@ how the decision was reached (`docs/clean-room-archive.md`, "Scope, base and lic
   only, as before. The MIT licence file is `LICENSE.md`; the asset manifest is
   `docs/cleanroom/asset-manifest.md`.
 - **Distribution:** no workflow uploads patched ROM images. Vendor ROM images stay on the dirty side.
-- **Scope: milestones 1-4 and 6-10; milestone 5 is dropped** (the
+- **Scope: milestones 1-4 and 6-11; milestone 5 is dropped** (the
   first four decided in #145, answering the review's F5; the monitor sense inserted as milestone 5 and dropped on
   24 November 2026; the DDC milestone 7 added in #117 as an idea and opened on 24 November 2026 together with
   milestones 8, 9 and 10; the decisions of that day are M5-DROP, M6-PASS, M7-DDC, M8-GAMES, M9-SAFE
-  and M10-S3DRV in
+  and M10-S3DRV; milestone 11 opened on 29 November 2026, M11-WINDOW, in
   `docs/cleanroom/decisions-milestones-1-4.md`). All but milestone 7 are judged on the DSP-3364P,
   in a host from an Intel Pentium 75 to an AMD K6-400 (the project's target machines, recorded
   8 November 2026; performance reasoning for the ROMs assumes that range, not the 80486 of the
@@ -354,6 +354,24 @@ how the decision was reached (`docs/clean-room-archive.md`, "Scope, base and lic
      correctly, and a 256-colour gradient bitmap shows no wrong or flickering colours. One host;
      the evidence as in milestone 9. This milestone brings in what that driver asks of the video
      BIOS (the mode set it calls and the state it expects); its rules are reviewed for it.
+  11. **Milestone 11: faster banked VESA modes** (opened 29 November 2026, M11-WINDOW). The clean
+     ROM puts a 64 KB linear address window at A0000h behind the banked window in the banked VESA
+     modes with packed or direct colour pixels, never in the standard modes 00h-13h and never while
+     Windows runs in enhanced mode (part C VBE-85 to VBE-90). The window changes the PCI Base
+     Address 0 register while it is in use (VBE-90); how the ROM handles that is the clean side's
+     project decision (M11-BAR0). On the DSP-3364P with 2 MB, one host of the target range, the
+     milestone passes when all of these hold:
+     - under MS-DOS 6.22, booted as milestone 2 boots, 32-bit writes through the banked window in
+       101h and in every other banked VESA mode the ROM lists are at least three times as fast as
+       with the same ROM built without the window, measured with the same program on the same host
+       (the program is named with the milestone's evidence);
+     - milestones 4, 8 and 10 still pass with this ROM (milestone 8 includes the games that program
+       mode 13h unchained, which must keep the VGA path);
+     - under Windows 98 SE as milestone 10 sets it up, a full-screen MS-DOS box that shows VESA 101h
+       is left with Alt+Tab and brought back three times, and shows its picture each time.
+
+     The evidence is a dated checklist (the card, the ROM and its version, the host, each check passed
+     or failed) and the logs of the throughput program.
 
   Milestone 3 needs only standard VGA: mode 13h and the DAC block load AX=1012h. Milestone 4 is the
   first that needs VBE: VESA mode 101h (640x480 in 256 colours, banked; recorded on a card on
@@ -379,7 +397,7 @@ how the decision was reached (`docs/clean-room-archive.md`, "Scope, base and lic
   with the clean ROM under the conditions of "Group B" below (VGALOG inside the virtual machine, or
   an emulator trace). Those traces are the clean side's own records and need no review. The pass
   conditions above are the requirement, and the pass runs are made on the card.
-- **Scope of the leak review:** a clean-room implementation of milestones 1-4 and 6-10 (milestone 5 is
+- **Scope of the leak review:** a clean-room implementation of milestones 1-4 and 6-11 (milestone 5 is
   dropped). What has crossed so far covers milestones 1-4, the first milestone set for the clean side
   (decision of 15 November 2026, #200). The rules of milestone 6 are written but not reviewed, and
   cross when a review clears them ([`docs/cleanroom/allowlist.md`](cleanroom/allowlist.md) "Not
@@ -510,7 +528,7 @@ What the clean ROM has to do besides the standard VGA functions (INT 10h AH=00h-
 1. **Chip start-up at POST** (part A): the S3 register unlock and the lock left as found, the memory
    size, the memory clock, the PCI base, the enhanced mode set-up and the graphics engine reset. The
    memory type (CR36 bits 3-2) and the strapped timings (CR68) are the board's and left alone. The
-   memory clock is a build input with a default of 50.11 MHz (owner's decision; part
+   memory clock is a build input with a default of 54.89 MHz (owner's decision MCLK-55, 2 December 2026; part
    A, POST-23).
 2. **The S3 mode set** (part B): the packed VBE 1.2 modes 100h-117h and the return to the standard
    modes 00h-13h.
@@ -525,7 +543,7 @@ What the clean ROM has to do besides the standard VGA functions (INT 10h AH=00h-
 Scope of the first version: the standard VGA functions; VBE 1.2 for the packed modes 100h-117h that
 the card can show at 60 Hz or more, never interlaced, banked through a 64 KB window at A0000h; no VBE 2.0, no 4F10h
 (power management), no 4F15h (DDC); a 32 KB image, built twice into the 64 KB EEPROM image (the board
-maps the upper half, #78). Optional later: a 64 KB linear window for the banked modes, VBE 2.0, 4F15h,
+maps the upper half, #78). Optional later: a 64 KB linear window for the banked modes (milestone 11 since 29 November 2026), VBE 2.0, 4F15h,
 4F10h.
 
 ## Secondary sources (31 October and 1 November 2026)

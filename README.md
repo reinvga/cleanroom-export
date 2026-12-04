@@ -14,6 +14,7 @@ version its leak review cleared).
   - VGALOG (`src/tools/vgalog/vgalog.asm`): resident INT 10h logger (VGALOG /M /XL, /D writes VGALOG.BIN);
   - VGAREGS (`src/tools/vgaregs/vgaregs.asm`): register snapshot (SR, CR, GR, PCI) appended to VGAREGS.TXT;
   - VGAREGSW (`src/tools/vgaregs/vgaregsw.asm`): the same snapshot from the Windows 9x desktop (a Win32 console .EXE);
+  - DDCREAD (`src/tools/ddcread/ddcread.asm`): reads a DDC2 monitor's EDID through the serial port register MMFF20 (Trio64V+, V2, UV+), no BIOS call;
   - RUNTESTS.BAT (`src/tools/runtests.bat`): a batch file for the card: VALIDATE, VBESHOW /R and VGASHOW /R under VGALOG, with VGAREGS snapshots; the logs stay in the folder;
   - the shared includes in `src/tools/common/`.
 - The emulator tests (`src/emu/`): the ROM runs its POST and INT 10h calls under unicorn with a
@@ -25,6 +26,8 @@ version its leak review cleared).
 - Info-ZIP zip 2.32 for DOS (`src/tools/zip/ZIP.EXE`, unchanged, its licence in
   `ZIP-LICENSE.txt` next to it), to pack the card logs for the return export
   (`docs/cleanroom/return-export.md`).
+
+Allowed to cross but awaiting their first leak review, so not in this distribution yet: `src/tools/s3alias/s3alias.asm`.
 
 ## Build and test
 

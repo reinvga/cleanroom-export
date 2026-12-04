@@ -19,6 +19,9 @@
 ;                        measurement: SRxx, CRxx, GRxx or ARxx with a 1-2 digit hex index and value
 ;                        (up to 8, repeat /O). S3 extended registers are unlocked for the write and
 ;                        the locks are put back; the override line is printed once at the start.
+;   /O CR31+04           '+' sets the bits of the value and keeps the others, '-' clears them
+;   /O SR15-80           (read, modify, write; SR, CR and GR only, AR takes '=' alone). For CR31 bit
+;                        2 in modes whose CR31 differs by ROM (#412 step A)
 ;                        Bench use: CR43 bit 7, CR67 bit 0, CR54 (FIFO threshold M), the HSYNC offset
 ;                        and AR13 pixel panning, with the measured refresh and the picture as the
 ;                        readout (#200)
@@ -330,9 +333,9 @@ sfail:  mov [emsg],dx
 
 ; ---------------------------------------------------------------- /O register overrides
 
-; "/O CR54=1F" at SI (after the O): SR/CR/GR/AR, a 1-2 digit hex index, '=', a 1-2 digit hex value,
-; then a delimiter. Up to 8 entries in [otab] (kind, index, value), [ocnt] counts them. CF on a bad
-; token or a full table; keeps every register of the caller.
+; "/O CR54=1F" at SI (after the O): SR/CR/GR/AR, a 1-2 digit hex index, '=', '+' or '-' ('=' alone
+; for AR), a 1-2 digit hex value, then a delimiter. Up to 8 entries in [otab] (kind, index, op,
+; value), [ocnt] counts them. CF on a bad token or a full table; keeps every register of the caller.
 parse_ov:
         push bx
         push cx
@@ -362,10 +365,19 @@ parse_ov:
         call povhex
         jc .bad
         mov ch,al                       ; the index
-        cmp byte [si],'='
+        mov dl,[si]                     ; the op: '=', '+' (set bits) or '-' (clear bits)
+        cmp dl,'='
+        je .op
+        cmp ah,'A'                      ; AR: '=' only (a read needs the palette source bit cleared)
+        je .bad
+        cmp dl,'+'
+        je .op
+        cmp dl,'-'
         jne .bad
-        inc si
+.op:    inc si
+        push dx                         ; povhex uses DX
         call povhex
+        pop dx
         jc .bad
         mov cl,al                       ; the value
         mov al,[si]                     ; a delimiter must follow
@@ -386,10 +398,11 @@ parse_ov:
         inc byte [ocnt]
         mov bl,al
         xor bh,bh
-        imul bx,bx,3
+        shl bx,2
         mov [otab+bx],ah                ; the kind letter
         mov [otab+bx+1],ch              ; the index
-        mov [otab+bx+2],cl              ; the value
+        mov [otab+bx+2],dl              ; the op
+        mov [otab+bx+3],cl              ; the value
         clc
         pop dx
         pop cx
@@ -442,7 +455,8 @@ povnib: cmp al,'0'
 .n:     stc
         ret
 
-; The override line, once at the start: "VBESHOW x.x: override CR54=1F, SR18=40". Nothing without /O.
+; The override line, once at the start: "VBESHOW x.x: override CR54=1F SR18=40 CR31+04". Nothing
+; without /O.
 ovprint:
         cmp byte [ocnt],0
         je .x
@@ -464,11 +478,11 @@ ovprint:
         stosb
         mov al,[otab+bx+1]
         call bhex2
-        mov al,'='
+        mov al,[otab+bx+2]              ; the op
         stosb
-        mov al,[otab+bx+2]
+        mov al,[otab+bx+3]
         call bhex2
-        add bx,3
+        add bx,4
         loop .l
         mov ax,0x0A0D
         stosw
@@ -483,11 +497,14 @@ ovprint:
 ; The overrides of [otab], after a mode set: SR08=06h and CR38=48h/CR39=A5h unlock the extended
 ; registers for the writes, then the locks and the index registers are put back as found. ARxx is
 ; written through the 3C0h flip-flop (reset by a 3DAh read, index bit 5 set so the screen stays on).
+; '+' ORs the value into the register, '-' clears its bits (read, modify, write). Keeps AX, BX, CX
+; and DX.
 ovapply:
         cmp byte [ocnt],0
         je .x
         push ax
         push bx
+        push cx
         push dx
         mov dx,0x3C4                    ; the indexes and the locks as found
         in al,dx
@@ -539,18 +556,27 @@ ovapply:
         mov al,[otab+bx+1]
         or al,0x20
         out dx,al
-        mov al,[otab+bx+2]
+        mov al,[otab+bx+3]
         out dx,al
         mov dx,0x3DA                    ; the flip-flop back at index
         in al,dx
         jmp .n
 .w:     mov al,[otab+bx+1]
-        mov ah,[otab+bx+2]
         out dx,al
         inc dx
-        mov al,ah
+        mov ah,[otab+bx+3]              ; '=': the value
+        cmp byte [otab+bx+2],'='
+        je .wv
+        in al,dx
+        cmp byte [otab+bx+2],'+'
+        jne .clr
+        or ah,al                        ; '+': set the bits
+        jmp .wv
+.clr:   not ah                          ; '-': clear the bits
+        and ah,al
+.wv:    mov al,ah
         out dx,al
-.n:     add bx,3
+.n:     add bx,4
         loop .l
         mov dx,0x3D4                    ; the locks and the indexes back
         mov al,0x39
@@ -568,6 +594,7 @@ ovapply:
         mov al,[ov_sri]
         out dx,al
         pop dx
+        pop cx
         pop bx
         pop ax
 .x:     ret
@@ -1980,6 +2007,7 @@ s_use   db 'VBESHOW ',VERSION,' - VESA mode viewer for monitor and LCD checks',1
         db '                      write and the locks put back. For bench observations (#200):',13,10
         db '                      CR43 bit 7, CR67 bit 0, CR54 (FIFO threshold M), the HSYNC offset,',13,10
         db '                      AR13 pixel panning, with the measured refresh and the picture',13,10
+        db '  /O CR31+04         + sets the bits of the value, - clears them (SR, CR, GR only)',13,10
         db '  /L                  1-pixel vertical line pattern (LCD clock/phase adjustment)',13,10
         db '                      instead of the colour bars',13,10
         db '  /V                  debug log: ROM version, BIOS calls, registers and timing in VBESHOW.DBG',13,10
@@ -2052,7 +2080,7 @@ s_resr  db 'VBESHOW ',VERSION,' /R results:',13,10,'$'
 
 lines   db 0
 ocnt    db 0                            ; /O: the override count (entries in otab)
-otab    times 24 db 0                   ; /O: kind, index, value per entry
+otab    times 32 db 0                   ; /O: kind, index, op, value per entry
 ov_sri  db 0
 ov_sr08 db 0
 ov_cri  db 0

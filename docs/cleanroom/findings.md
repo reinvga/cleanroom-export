@@ -31,30 +31,44 @@ five findings in the last rows below. It meets POST-49 (CR67 = 00h) and POST-50 
 CR58 bit 4 = 0 after POST, also from the Trio64V+'s PCI power-on values CR53 = 08h and CR58 = 10h),
 and on the card MODE-152 (bench run #391) and WINB-1 (VBE-32, VBE-50).
 
+Checked on 2 December 2026 on the ROM of the return export of clean commit
+`fd847a9aaa20bde57eb35df55614e7de50b578b6` (`86c764_or_765.vbi`, SHA-256
+`ab5bab50c93f7f1f8d17813357f8f14d3803c32a41d8f4beee77b786d0ec550b`), models 86C764-P and Trio64V+, 1 and
+2 MB: it meets the rules of every earlier finding but M10F-1 (CONV-9, B01-5, POST-27, POST-34, POST-17,
+POST-1, BDA-18, TAB-22, B1A01-1, CONV-14, BDA-14, B1013-2, B01-9, B01-10, B09-10, B09-1, B09-13, VBE-84,
+POST-44, POST-39, POST-47, POST-46), so they are taken out. Two findings added on "should" rows:
+POST-23 (the MCLK of the default build) and MODE-127 (CR31 bit 2 in the packed and direct colour
+modes, which the clean side's question Q-2026-12-01-3 asks about).
+
+On 2 December 2026 the owner withdrew M10F-1 (decision M10F-2: 10Fh may be offered), so the clean ROM of
+fd847a9a meets that rule as changed and the row is taken out. The same day the owner made 54.9 MHz the
+default MCLK input (decision MCLK-55, POST-23: 54.89 MHz, below the data book's 55-57 MHz range of
+T64-MEM-4); the clean ROM of fd847a9a loads 55.04 MHz without an MCLK input, so the POST-23 row stays.
+A further check of the same ROM added MODE-137 (all modes) (the display FIFO of 113h and 114h with
+1 MB) and widened MODE-127 to every packed and direct colour mode.
+
+Checked on the cards on 3 December 2026 (bench run #411: the same ROM of fd847a9a on two Trio64V+
+cards with 2 MB and three Trio64 cards with 1 and 2 MB): POST-23, MODE-127 and MODE-137 (all modes)
+hold there with the same values. One finding added: VBE-65 with 1 MB, seen on the 1 MB card and in the
+emulator, models 86C764-P and Trio64V+.
+
+On 4 December 2026 the owner allowed CR31 bit 2 = 1 in the packed and direct colour modes (decision
+CR31-2, MODE-127), so the clean ROM of fd847a9a meets that rule as changed and the MODE-127 row is
+taken out. The same day the owner made the build skip the memory clocks from 55 to 57 MHz (decision
+MCLK-SKIP, POST-23): the 55.04 MHz of the POST-23 row lies in that range.
+
 | Rule | Call and inputs | The clean ROM returned | A program must see |
 | --- | --- | --- | --- |
-| CONV-9 | mode 03h, 07h or 01h; port 3C4h set to 1Dh by the caller; then AH=06h AL=01h BH=07h CX=0000h DX=184Fh, or AH=09h AL=41h BX=0007h CX=2, or AH=0Ah AL=41h CX=2, or AH=0Eh AL=41h or 0Dh BL=07h, or AH=13h | 3C4h = 02h after the call | 3C4h = 1Dh, as the caller left it |
-| B01-5 | AX=1200h BL=34h (emulation on); AH=00h AL=03h; AX=1112h BL=00h (8-line cell, 80x50); AH=01h CX = 0104h, 0005h, 0306h, 0D0Eh or 0E0Fh; or, in the 200-line mode 03h (AX=1200h BL=30h AL=00h before the mode set), CX = 0004h, 0306h or 0506h | CR0Ah/CR0Bh = CH/CL as given (01h/04h, 00h/05h, 03h/06h, 0Dh/0Eh, 0Eh/0Fh; at 200 lines 00h/04h, 03h/06h, 05h/06h) | the adjustments of the cursor types for an 8-line box: full block 01h/07h and 00h/07h, half block 04h/07h, and no start or end line beyond line 7 (at 200 lines 00h/07h, 04h/07h, 06h/07h) |
-| POST-27, POST-34 | after POST: AH=00h AL=13h, SR10/SR11 = 22h/33h, SRD = F0h; then the initialisation entry C000:0003h called again with AX = 0048h while INT 10h still points into the ROM | the call returns at once: mode 13h stays, SR10/SR11 = 22h/33h, SRD = F0h | the POST of every call: the MCLK of POST-23 loaded, SRD = 00h, mode 03h |
-| POST-17 | EDO strapping (CR36 bits 3-2 = 10b), 1 MB or 2 MB, SRA = 40h or C0h before POST | SRA bit 6 = 1 after POST | SRA bit 6 = 0 (4 MB not found, and never set with EDO) |
-| POST-1 | POST with AX = 0000h or 0050h, where configuration offset 00h reads FFFFFFFFh or another vendor's ID; CR5A = 7Fh or 55h before POST | CR5A = 00h after POST (CR59 left as found) | CR59 and CR5A both left as found |
-| BDA-18, TAB-22 | after POST (colour display): 0040:008Ah, and the DCC table through 0040:00A8h, offset 10h, offset 02h | 0040:008Ah = 00h; a table of one entry, stored as the bytes 08h 00h | 0040:008Ah = 0Bh; the 16 entries of TAB-22 in their order, the pair of entry 0Bh stored as 00h 08h |
-| B1A01-1 | AX=1A01h with BX = 0007h or 0108h (pairs of the table), then AX=1A00h; AX=1A01h with BX = 0801h (not in the table) | AL = 01h; 0040:008Ah stays 00h; AX=1A00h returns BX = 0008h | AL = 1Ah; 0040:008Ah = 0Dh and 0Ch, AX=1A00h returns the pair given; for 0801h AL = 1Ah and nothing recorded |
-| CONV-14 | after POST: read 3C4h, 3CEh and 3D4h | 08h, 08h and 39h | 04h, 06h and 0Fh |
-| BDA-14 | AH=00h AL=07h, then AL=0Fh, then AL=03h; read 0040:0087h | 60h after each | 62h after 07h and 0Fh (bit 1 = 1), 60h after 03h |
-| B1013-2 | mode 12h; AX=1013h BX = 0100h, 0F01h, 0000h, then 0201h; AX=1007h BL=14h | BH = 0Bh | BH = 08h (AR14 bits 1-0 = 0 with four pages) |
-| B01-9 | AX=1200h BL=34h (emulation on); AH=00h AL=03h or 07h (400 lines); AH=01h CX = 0E0Fh or 0F0Fh, or CH = 03h-07h or 09h-0Ch with CL = 0Fh | 0Dh/0Eh and 0Eh/0Eh; 08h/0Fh for the others | CX as given (0Eh/0Fh, 0Fh/0Fh; CH/0Fh) |
-| B01-10 | emulation on; mode 03h at 400, 350 or 200 lines (AX=1200h BL=30h AL=02h, 01h or 00h before the mode set); AH=01h CX = 0201h, and at 400 lines also 0706h, 0F08h, 1F10h | 02h/01h in every cell; at 400 lines 0Fh/0Eh, 0Fh/0Eh, 1Dh/0Eh | 01h/0Fh, 01h/0Dh, 01h/07h; at 400 lines 06h/0Fh, 08h/0Fh, 10h/0Fh |
-| B09-10, B09-1 | modes 04h, 06h, 11h, 12h, 13h; cursor of page 0 at row 2 column 3, of page 1 at row 5 column 7 (and page 2 at row 10 column 11); AH=09h AL=41h CX=1 with BH = 01h (and 02h) | the character at the cursor of page BH | the character at row 2 column 3, the cursor of page 0, and nowhere else |
-| B09-13 | mode 13h; AH=09h AL=41h BL=03h CX=1 with BH = 01h or 05h | background pixels of the cell 00h | background pixels 01h and 05h (colour BH) |
-| M10F-1 (MODE-102 (all modes), VBE-10) | AX=4F00h; AX=4F01h CX=010Fh; models 86C764-P and Trio64V+, 2 MB | 10Fh in the 4F00h mode list; 4F01h for 10Fh AX = 004Fh | 10Fh not in the list; 4F01h and 4F02h for 10Fh AX = 014Fh |
-| VBE-84 | AX=4F15h BL=00h; models 86C764-P and Trio64V+ (no DDC lines) | AX = 014Fh | AX = 004Fh, BX = 0000h |
-| POST-44, POST-39 | POST on the Trio64V+ model (CR2E = 11h, CR30 = E1h, CR2F = 40h or 54h) | sign-on names the chip "Trio64 86C764" | the chip identified and named as a Trio64V+ |
-| POST-47, POST-39 | POST on the Trio64V+ model with CR36 bits 3-2 = 00b, 2 MB | sign-on gives no memory type | sign-on names 1-cycle EDO |
-| POST-46 | POST on the Trio64V+ model, whose sequencer answers after the 46E8h wake-up | no write to 3C3h | 3C3h = 01h after POST (bit 0, VGA display enabled) |
+| POST-23 | POST of the default build (no MCLK input given); read SR10 and SR11 | SR10 = 46h, SR11 = 79h: 55.04 MHz by POST-21, inside the range from 55 to 57 MHz that POST-23 skips | the setting POST-23 gives for the default input 54.9 MHz: 54.89 MHz by POST-21 |
+| MODE-137 (all modes) | 1 MB of video memory, both models; AX=4F02h with BX = 0113h or 0114h; read CR54 | CR54 = 10h (M = 2) | CR54 = 18h (M = 3): the bound of MODE-137 with F = 64, P = 40 MHz (800x600, MODE-119), B = 2 at the MCLK POST loaded (55.04 MHz; 54.89 MHz gives the same M) |
+| VBE-65 | 1 MB of video memory, both models; AX=4F02h with BX = 0101h, then AX=4F07h with BL = 00h, CX = 0000h, DX = 3000 (0BB8h), then AX=4F07h with BL = 01h | AX = 014Fh, and the get returns the start as before; with 1 MB every start whose offset is 1 MB or more is refused (DX = 1638 is accepted, DX = 1639 refused); with 2 MB the same call returns 004Fh | AX = 004Fh: the offset 3000 x 640 = 1,920,000 bytes, start 75300h, is inside the 20-bit register range, so the set is accepted although it lies beyond the installed memory (CR0C = 53h, CR0D = 00h, CR69 bits 3-0 = 7h), and the get returns CX = 0, DX = 3000 |
 
 Written 23 November 2026; emptied with the export of 8d8adeb3 on 25 November 2026; five findings added
 on 26 November 2026; checked again with the export of 81c6ea15 on 28 November 2026; nine findings added on 28 November 2026
 for the rules of the issue 384 decisions (decisions-milestones-1-4.md), which cross with them; all fourteen
 checked again with the export of 6f49759a on 28 November 2026; five findings added the same day for the rules of the
-decisions M10F-1, DDC-NONE and VP-A3, which cross with them.
+decisions M10F-1, DDC-NONE and VP-A3, which cross with them; eighteen taken out with the export of fd847a9a on
+2 December 2026 and two added (POST-23, MODE-127); M10F-1 taken out the same day with the decision
+M10F-2; POST-23 kept with the decision MCLK-55 (54.9 MHz), MODE-127 widened and MODE-137 (all modes)
+added the same day; checked on the cards with bench run #411 and VBE-65 added on 3 December 2026; MODE-127
+taken out with the decision CR31-2 on 4 December 2026.
