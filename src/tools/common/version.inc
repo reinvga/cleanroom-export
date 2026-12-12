@@ -12,7 +12,7 @@
 ; VER765  the same for our Trio64V+ ROM (S3ROM on a Trio64V+; make VER765=...)
 ; VER764  the same for our Trio64 ROM (S3ROM on a Trio64; make VER764=...)
 %ifndef VERSION
-%define VERSION '1.0.6'
+%define VERSION '1.1.0'
 %endif
 %ifndef VER775
 %define VER775 '2.04.07-p28'
