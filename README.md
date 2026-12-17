@@ -15,14 +15,15 @@ version its leak review cleared).
   - VGAREGS (`src/tools/vgaregs/vgaregs.asm`): register snapshot (SR, CR, GR, PCI) appended to VGAREGS.TXT;
   - VGAREGSW (`src/tools/vgaregs/vgaregsw.asm`): the same snapshot from the Windows 9x desktop (a Win32 console .EXE);
   - DDCREAD (`src/tools/ddcread/ddcread.asm`): reads a DDC2 monitor's EDID through the serial port register MMFF20 (Trio64V+, V2, UV+), no BIOS call;
+  - MCLK (`src/tools/mclk/mclk.asm`): shows, sets (/S) or tests (/T) the memory clock (SR10/SR11), with the memory size and type;
   - RUNTESTS.BAT (`src/tools/runtests.bat`): a batch file for the card: VALIDATE, VBESHOW /R and VGASHOW /R under VGALOG, with VGAREGS snapshots; the logs stay in the folder;
   - the shared includes in `src/tools/common/`.
 - The emulator tests (`src/emu/`): the ROM runs its POST and INT 10h calls under unicorn with a
   VGA register model, and the DOS tools run on top of it. `tests.py --list` lists the tests.
 - The PoC PCI option ROM (`src/poc-pci-rom/`, described in `docs/poc-rom.md`): a generic option
   ROM with no VGA code, built by `build.py` and run in the emulator by `src/emu/poc_test.py`.
-- The specifications and the cleared rules (`docs/`), and the public sources (`standards/`,
-  `datasheets/`).
+- The specifications and the cleared rules: the general ones in `docs/`, those of the S3 Trio64
+  family in `docs-s3/`; and the public sources (`standards/`, `datasheets/`).
 - Info-ZIP zip 2.32 for DOS (`src/tools/zip/ZIP.EXE`, unchanged, its licence in
   `ZIP-LICENSE.txt` next to it), to pack the card logs for the return export
   (`docs/cleanroom/return-export.md`).

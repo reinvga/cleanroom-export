@@ -30,7 +30,7 @@ selectors are "The clearance table" below.
 
 ## Cleared to cross, conditionally
 
-### docs/chip-rules.md - 29 rule IDs and four prose sections
+### docs-s3/chip-rules.md - 29 rule IDs and four prose sections
 
 The 24 IDs of 7 November (cleared after the CH-1..CH-8 edits and cuts, applied by #204; the full
 record's "Independent part B and chip-rule second-reader review"), confirmed by the delta review of
@@ -235,8 +235,8 @@ the unimplemented 4F04h); questions 3, 5, 7 and 9 cross. The later-milestone IDs
   calls no BIOS function; it reads and prints, and judges only the EDID header and checksum (VESA EDID
   as RBIL gives it). Its sources are the primary extracts
   [i2c-bus-standard-mode.md](primary-extracts/i2c-bus-standard-mode.md),
-  [trio64vplus-serial-port-and-mmio-window.md](primary-extracts/trio64vplus-serial-port-and-mmio-window.md)
-  and [trio-general-io-ports-ddc.md](primary-extracts/trio-general-io-ports-ddc.md), which cross with it
+  [trio64vplus-serial-port-and-mmio-window.md](../../docs-s3/cleanroom/primary-extracts/trio64vplus-serial-port-and-mmio-window.md)
+  and [trio-general-io-ports-ddc.md](../../docs-s3/cleanroom/primary-extracts/trio-general-io-ports-ddc.md), which cross with it
   under the same decision; the emulator's DDC model (`vgaemu.py` `attach_ddc`, `DdcMonitor`) and its
   clean-tagged tests `ddcread` and `vbe_ddc` cross with the emulator core's next delta review. On the
   same condition as VALIDATE: nothing in it may come from a reference or patched ROM. Written dirty-side
@@ -603,7 +603,7 @@ files: src/tools/validate/validate.asm
 2. **Apply the review's exact rewrites and cuts** - done on 17 November 2026 (#204). See "The
    rewrites as applied" below for which rows carry the reviewer's text verbatim and which the author
    wrote. Dirty material moved out of the crossing files: the driver identification rows to
-   `docs/chip-rules-dirty.md`, "The run" to milestone-run.md;
+   `docs-s3/chip-rules-dirty.md`, "The run" to milestone-run.md;
    the out-of-scope rows of parts B and C to a "Later milestones" section at the end of each file
    (not reviewed, does not cross).
 3. **A delta leak review** of the rows the author rewrote, and of rows never reviewed, against

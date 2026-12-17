@@ -119,7 +119,7 @@ PCI_CONFIG = {0x00: 0x89015333, 0x04: 0x02000003, 0x08: 0x03000006,
 # Trio64UV+ (CR2E 14h, revision "xxH": 00h here; CR30 unchanged from the Trio64V+, E1h). mmff20: the
 # chip has the serial port register MMFF20 for the DDC lines (Trio64V+ data book 12.6 and MMFF20,
 # inherited by the Trio64V2; the Trio64UV+ data book's SPCLK and SPD pins; the Trio32/Trio64 data book
-# has neither: docs/cleanroom/primary-extracts/trio64vplus-serial-port-and-mmio-window.md and
+# has neither: docs-s3/cleanroom/primary-extracts/trio64vplus-serial-port-and-mmio-window.md and
 # trio-general-io-ports-ddc.md).
 CHIPS = {
     'v2':     dict(name='Trio64V2/DX', dev=0x8901, ids=(0x89, 0x01, 0x06, 0xE1), r3=True, mmff20=True),
@@ -347,7 +347,7 @@ class Machine:
         self.ge_cmds = 0                                # graphics engine commands written to 9AE8h
         self.bee8 = set()                               # BEE8h indexes written (bits 15-12 of the word)
         self.ge_first = None                            # the BEE8h indexes written before the first command
-        # write log for the datasheet rules that concern writes (docs/chip-rules.md): None = off, else a
+        # write log for the datasheet rules that concern writes (docs-s3/chip-rules.md): None = off, else a
         # list of (reg, index, value, old value, SR01, in vertical retrace, CR39), reg 'SR' or 'CR'
         self.wlog = None
         self.latch = [0, 0, 0, 0]
@@ -361,9 +361,9 @@ class Machine:
         ValueError. monitor: a DdcMonitor on the lines, or None for no monitor. gate: a board that
         connects the chip's SPCLK/SPD pins to the connector only while CR5C bits 1-0 = 11b (a test
         fixture, project design choice: the data books leave the board's wiring of the General Output
-        Port bits to the board, docs/cleanroom/primary-extracts/trio-general-io-ports-ddc.md); else the
+        Port bits to the board, docs-s3/cleanroom/primary-extracts/trio-general-io-ports-ddc.md); else the
         pins are always connected.
-        MMFF20 (docs/cleanroom/primary-extracts/trio64vplus-serial-port-and-mmio-window.md): bit 0 SCW
+        MMFF20 (docs-s3/cleanroom/primary-extracts/trio64vplus-serial-port-and-mmio-window.md): bit 0 SCW
         and bit 1 SDW drive the clock and data pins low when 0 and release them when 1, but only with
         bit 4 SPE = 1 (with SPE = 0 both are released); bit 2 SCR and bit 3 SDR read the pins; a released
         pin with nothing driving it reads 1 (the pull-up of a DDC line). The byte at FF21h reads bits 4-0
@@ -1007,7 +1007,7 @@ class Machine:
         if reg == 0x00:
             return (c['dev'] << 16) | 0x5333
         if reg == 0x2C and Machine.chip == 'v2':
-            # Trio64V2 subsystem IDs (datasheet section 3.8, docs/chip-rules.md V2-PCI-1): CR81-CR84, or
+            # Trio64V2 subsystem IDs (datasheet section 3.8, docs-s3/chip-rules.md V2-PCI-1): CR81-CR84, or
             # the ROM bytes C000:0040-0043 while CR37 bit 2 is 1 (the chip powers up with 1, so the model
             # starts with the bit set in __init__; the video BIOS copies C0040-C0043 to CR81-CR84 and
             # clears the bit during POST)

@@ -9,7 +9,7 @@
 ;            by CR2E 10h/11h when CR2F has bits 7-6 clear (T64-ID-1). An 8811h whose CR2F has bit 7 or
 ;            6 set otherwise, or bits 7-6 clear with a CR2E other than 10h and 11h, is not classified:
 ;            no public source names it, so chipfind reports no chip and no chip limit is judged on it.
-;            docs/chip-rules.md T64-ID-1, VP-ID-1.
+;            docs-s3/chip-rules.md T64-ID-1, VP-ID-1.
 ;            On a find it also runs chipidregs.
 ;            Out: CF=1 when none of them is found ([chip] = CHIP_NONE); else CF=0 and [chip] = CHIP_*,
 ;            [chipbx] = the PCI bus/device/function (BX of the PCI BIOS), [chipdev], [chiprev],
@@ -25,7 +25,7 @@
 ;            tools do not carry them; a crossing copy of this file has the whole CHIPVAR block cut
 ;            (docs/cleanroom/allowlist.md).
 ;
-; Limits per chip (kHz), rule IDs from docs/chip-rules.md:
+; Limits per chip (kHz), rule IDs from docs-s3/chip-rules.md:
 ;   [vcomin]   DCLK PLL VCO minimum below which a VCO in the datasheet range is a WARN: 135 MHz on every
 ;              chip (datasheet section 9.1, PLL-1, worded "should": "Programmed PLL M and PLL N values
 ;              should be consistent with the following constraints: 1. 135 MHz < (M+2)fREF/(N+2) < 270 MHz").
@@ -49,7 +49,7 @@
 ;              not here: it is the ROM patcher's limit (s3tpatch.py). The Trio3D and Trio3D/2X have no row in the chip
 ;              rules: their MCLK is not assessed (FFFFFFFFh)
 ; The Trio64UV+ book lists only its changes from the Trio64V+: its PLL and colour mode limits are the
-; Trio64V+ ones (docs/chip-rules.md, inheritance).
+; Trio64V+ ones (docs-s3/chip-rules.md, inheritance).
 
 CHIP_NONE   equ 0
 CHIP_T32    equ 1

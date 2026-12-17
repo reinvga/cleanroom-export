@@ -9,7 +9,7 @@
 ;   On the Trio64V2 MMFF20 drives the chip's own SPCLK and SPD pins (V2-DDC-1); on the Trio64V+ it
 ;   works in LPB mode (VP-DDC-1), and the board decides whether the pins reach the connector.
 ;   Sources (all public):
-;   - MMFF20 (docs/cleanroom/primary-extracts/trio64vplus-serial-port-and-mmio-window.md, the Trio64V+
+;   - MMFF20 (docs-s3/cleanroom/primary-extracts/trio64vplus-serial-port-and-mmio-window.md, the Trio64V+
 ;     data book 12.6, 15.3.1, CR53, CR6F, MMFF20): bit 0 SCW (0 drives SPCLK low, 1 releases it), bit 1
 ;     SDW (the same for SPD), bit 2 SCR and bit 3 SDR (the pins as read), bit 4 SPE (enables bits 1-0);
 ;     reachable at A0000h + FF20h through the Trio64-type MMIO window (CR53 bits 4-3 = 10b, bit 5 = 0),

@@ -142,7 +142,7 @@ and its emulator test keeps the `cleanroom` tag only while that holds.
 - [`docs/bios-rules.md`](bios-rules.md): the rules for the standard functions (INT 10h AH=00h-1Ch, the BIOS data
   area, the published tables) from public sources, with the open questions still to settle in the
   emulator: the start of item 1 below.
-- [`docs/chip-rules.md`](chip-rules.md): the chip rules, from the data books and the PCI ID database
+- [`docs-s3/chip-rules.md`](../docs-s3/chip-rules.md): the chip rules, from the data books and the PCI ID database
   (PCI-IDS, a public source since 10 November 2026) apart from the CR2F variant-name table taken from
   S3's drivers (marked *derived*; dirty-side only per the ID-INF decision): clock
   limits, memory timing, register meanings, each with its source.
@@ -527,9 +527,9 @@ What the clean ROM has to do besides the standard VGA functions (INT 10h AH=00h-
 
 1. **Chip start-up at POST** (part A): the S3 register unlock and the lock left as found, the memory
    size, the memory clock, the PCI base, the enhanced mode set-up and the graphics engine reset. The
-   memory type (CR36 bits 3-2) and the strapped timings (CR68) are the board's and left alone. The
-   memory clock is a build input with a default of 54.89 MHz (owner's decision MCLK-55, 2 December 2026; part
-   A, POST-23).
+   memory type (CR36 bits 3-2) and the strapped timings (CR68) are the board's and left alone (POST
+   may write CR68 bits 3-2, part A POST-18). The memory clock is a build input with a default of 50.11
+   MHz (owner's decision MCLK-50, 15 December 2026; part A, POST-23).
 2. **The S3 mode set** (part B): the packed VBE 1.2 modes 100h-117h and the return to the standard
    modes 00h-13h.
 3. **VBE 1.2** (part C): 4F00h-4F08h, version 0102h, the window (bank) function, the logical scan

@@ -57,6 +57,6 @@ or higher or 3-clause BSD; the copy this folder held from 10 November 2026 was r
 22 November 2026 (owner decision: no GPL file is part of our distribution).
 
 Of use here: the vendor:device IDs and names under vendor 5333 "S3 Graphics Ltd." (8811, 8812, 8814,
-8901, 8904, 8a13 and the rest), cited as PCI-IDS by [`docs/chip-rules.md`](../docs/chip-rules.md).
+8901, 8904, 8a13 and the rest), cited as PCI-IDS by [`docs-s3/chip-rules.md`](../docs-s3/chip-rules.md).
 Public source for the clean side (owner decision, 10 November 2026); reading order
 [`docs/cleanroom/readings.md`](../docs/cleanroom/readings.md).

@@ -138,7 +138,7 @@ Tests
                    mode 0Fh pixels and characters, every DCC table pair through AX=1A01h/1A00h, a mixed
                    sequence of mono and colour mode sets
   display_switch   (emulator only) AH=12h BL=35h AL=02h: AL=12h and the state saved at ES:DX (IBM)
-  775_writes        (emulator only, Trio64V2 model) the datasheet rules about writes (docs/chip-rules.md):
+  775_writes        (emulator only, Trio64V2 model) the datasheet rules about writes (docs-s3/chip-rules.md):
                    CR26 = 00h after CR39 = A5h on every mode set, with CR23 = 00h at that moment although
                    CR23 was 5Ah before the mode set (V2-REG-5, p19), CR40 bit 0 and CR66 bit 0 changed
                    only with the screen off or in vertical retrace (V2-REG-6); modes 03h, 12h, 13h, 101h,
@@ -2564,7 +2564,7 @@ def t_display_switch(c):
 
 
 def t_v2_writes(c):
-    """Trio64V2 datasheet rules about writes, which only the model can see (docs/chip-rules.md):
+    """Trio64V2 datasheet rules about writes, which only the model can see (docs-s3/chip-rules.md):
     V2-REG-5: the BIOS writes 00h to CR26 on each mode set, with A5h in CR39 first ('Synchronization 2',
     section 4.2), and CR23 must be 00h when CR26 is written: CR23 is set to 5Ah before each mode set (a
     driver may leave it set after vertical interpolation, section 3.2.2), so the BIOS has to clear it
@@ -2608,7 +2608,7 @@ def t_v2_writes(c):
 
 
 def t_engine_init(c):
-    """ENG-1 (docs/chip-rules.md): the power-on values of BEE8h index D and E are undefined, so software
+    """ENG-1 (docs-s3/chip-rules.md): the power-on values of BEE8h index D and E are undefined, so software
     writes both before the first graphics engine command (Trio64UV+ update ER010-B item 4, about the
     Trio64V+ data book; Trio64V2 section 4.1). Through POST, mode 03h and the VESA modes 101h, 103h,
     105h, 111h, 112h: when the BIOS issues an engine command (9AE8h), BEE8h index D and E were written
@@ -2653,7 +2653,7 @@ def t_csel2(c):
 
 
 def t_v2_subsys(c):
-    """V2-PCI-1 (docs/chip-rules.md): on the Trio64V2, CR37 bit 2 powers up 1, and while it is 1 a PCI
+    """V2-PCI-1 (docs-s3/chip-rules.md): on the Trio64V2, CR37 bit 2 powers up 1, and while it is 1 a PCI
     config read of 2Ch makes the chip return the ROM bytes C000:0040-0043 itself, not CR81-CR84; the
     video BIOS copies C0040-C0043 to CR81-CR84 and clears the bit during POST, and from then on 2Ch
     returns the latched CR81-CR84. Model check on a fresh machine (pre-POST): CR37 bit 2 is set and an

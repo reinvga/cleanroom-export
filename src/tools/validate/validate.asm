@@ -3,7 +3,7 @@
 ;
 ; EVERY expectation in this tool comes from a public source or is pure observation: the IBM VGA
 ; standard (VGATEST's published tables, vgaref.inc), the VESA VBE 2.0 specification, VESA DMT, the
-; chip data books (docs/chip-rules.md), the PCI specification, or zero-error/observation checks.
+; chip data books (docs-s3/chip-rules.md), the PCI specification, or zero-error/observation checks.
 ; No expected value, tolerance, table or observation comes from a vendor BIOS image. The tolerances
 ; are project test choices, since no standard gives one: a measured refresh within 1.5 Hz of the IBM
 ; or DMT rate, a measured refresh within 2 % (at least 1 Hz) of the rate the CRTC and clock registers
@@ -73,6 +73,7 @@ C_EGA   equ 3
 C_VGA   equ 4
 C_VBE   equ 5
 C_S3    equ 6
+BDAMARK equ 0x5A                        ; vmset/vga_one: the value put in 0040:0065h/0066h (B0B-8)
 %macro TB 2+                            ; category, title
         mov byte [tcat],%1
         call tbegin
@@ -2664,7 +2665,11 @@ pvchk:  cmp word [pvax],0x004F
 ;   1  MISC, FEAT or CRTC register (CR00-18) differs from IBM: the 27 places vgamask marks, the
 ;      registers VGATEST's tables give (detail lines show which); VGATEST gives no sequencer,
 ;      attribute or graphics controller values, so those are not compared (leak review, 21 Nov 2026)
-;   2  AH=1Bh state block differs from IBM (bit 4 of +2Dh ignored), or AH=0Fh mode/columns/page wrong
+;   2  AH=1Bh state block differs from IBM (bit 4 of +2Dh ignored), or AH=0Fh mode/columns/page wrong;
+;      in 0Dh-13h offsets 20h and 21h (0040:0065h, 0040:0066h) must hold the marker BDAMARK that vmset
+;      puts in before the mode set: a mode set of those modes leaves both bytes as they were (B0B-8).
+;      Source: VGATEST itself; its colour and mono runs give different values for the same modes
+;      there (1Eh/3Fh, set by 06h, the mode before 0Dh in DSTATE.COL; 29h/30h, set by 07h, in DSTATE.MON)
 ;   4  an S3 extension is still on (vgaext: clock select, CR31, CR58, CR67, CR51, CR43, CR5D, CR5E,
 ;      CR69, SR15, SR18; which of these a mode set clears is the data books' register meaning, not a
 ;      per-mode choice of a BIOS)
@@ -2739,7 +2744,17 @@ vga_one:
         mov bl,4
 .dl:    mov al,[si]
         mov ah,[di]
-        cmp bl,0x2D
+        cmp bl,0x20                     ; 20h/21h (0040:0065h/0066h) in 0Dh-13h: the marker vmset
+        jb .dk                          ; put in before the mode set, kept (B0B-8); VGATEST's
+        cmp bl,0x21                     ; records there are what the mode before them left
+        ja .dk
+        push si
+        mov si,[ent]
+        cmp byte [si],0x0D
+        pop si
+        jb .dk
+        mov ah,BDAMARK
+.dk:    cmp bl,0x2D
         jne .dc
         and ax,0xEFEF                   ; bit 4 cursor emulation flag: reporting detail
 .dc:    cmp al,ah
@@ -2879,7 +2894,12 @@ vmset:  pusha
         mov bl,0x30
         int 0x10
         mov si,[ent]
-.s400:  movzx ax,byte [si]
+.s400:  push es                          ; B0B-8: put the marker in 0040:0065h and 0040:0066h, which
+        push word 0x40                  ; a mode set of 00h-07h writes and one of 0Dh-13h leaves as
+        pop es                          ; it was; vga_one compares state block 20h/21h with it there
+        mov word [es:0x65],BDAMARK*0x101
+        pop es
+        movzx ax,byte [si]
         int 0x10
         call unlock
         popa
@@ -6910,7 +6930,7 @@ dschk:  call rdall
 .g6:    call regchk
         ret
 
-; Register rules after a VESA mode set (docs/chip-rules.md), on [q_*] from rdall. Every chip:
+; Register rules after a VESA mode set (docs-s3/chip-rules.md), on [q_*] from rdall. Every chip:
 ;   FAIL 1000 SR15 bit 5 set ("This register must never be left set to 1", REG-1)
 ; Trio64V+, Trio64V2, Trio64UV+ (the chips with a Streams Processor):
 ;   FAIL 1000 CR66 bit 3 = 1 with bit 7 = 0: "illegal and causes a system hang" (Trio64UV+ update
